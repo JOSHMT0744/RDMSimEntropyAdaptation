@@ -922,7 +922,8 @@ public class RDMSim_TAAS {
 			writeRunSummary(outputDir, observedSteps, stateChanges, mst_cnt, rt_cnt,
 				mon1SatCount, mon2SatCount, mon3SatCount,
 				mon1ProbSum, mon2ProbSum, mon3ProbSum,
-				activeLinksSum, bandwidthSum, timeToWriteSum, currentscenario_case);
+				activeLinksSum, bandwidthSum, timeToWriteSum, currentscenario_case,
+				pomdpFileName, rdmPOMDP);
 
 			pw_mc_regr.flush();
 			pw_mp_regr.flush();
@@ -959,7 +960,8 @@ public class RDMSim_TAAS {
 	private void writeRunSummary(String outputDir, int steps, int stateChanges, int mstCount, int rtCount,
 		int mon1Sat, int mon2Sat, int mon3Sat,
 		double mon1ProbSum, double mon2ProbSum, double mon3ProbSum,
-		double activeLinksSum, double bandwidthSum, double timeToWriteSum, int scenario) {
+		double activeLinksSum, double bandwidthSum, double timeToWriteSum, int scenario,
+		String domainFile, POMDP pomdp) {
 		if (steps <= 0) {
 			log.warn("No observed steps; skipping run summary");
 			return;
@@ -984,6 +986,16 @@ public class RDMSim_TAAS {
 			out.printf("staticModel	%b%n", staticModel);
 			out.printf("fixedPolicy	%s%n", fixedPolicy.isEmpty() ? "none" : fixedPolicy);
 			out.printf("crn	%b%n", "true".equalsIgnoreCase(System.getProperty("crn", "false")));
+			// The reward table the planner actually used, so the driver can label and verify
+			// a cell's reward without trusting its directory name.
+			out.printf("domain	%s%n", domainFile);
+			for (int a = 0; a < pomdp.getNumActions(); a++) {
+				StringBuilder row = new StringBuilder();
+				for (int s = 0; s < pomdp.getNumStates(); s++) {
+					row.append(s == 0 ? "" : ",").append(String.format("%g", pomdp.getReward(s, a)));
+				}
+				out.printf("reward_%s	%s%n", pomdp.getActionLabel(a), row);
+			}
 			out.println();
 			out.printf("MON1_satisfaction_rate	%.4f%n", ((double) mon1Sat) / steps);
 			out.printf("MON2_satisfaction_rate	%.4f%n", ((double) mon2Sat) / steps);
@@ -1034,8 +1046,13 @@ public class RDMSim_TAAS {
 	 * @param pomdpFileName filename of a domain in the domain directory
 	 */
 	public void run(String pomdpFileName) {
-		if (pomdpFileName.equals("RDM.POMDP")) {
+		// RDM.POMDP carries the joint-satisfaction reward; RDM_legacy.POMDP keeps the earlier
+		// MR-POMDP++-derived table so the first ablation results stay reproducible. Both share
+		// the same states, transition prior and observation model.
+		if (pomdpFileName.startsWith("RDM")) {
 			runCaseRDM(pomdpFileName); // RDMSim case
+		} else {
+			throw new IllegalArgumentException("Not an RDMSim domain: " + pomdpFileName);
 		}
 	}
 
@@ -1067,7 +1084,8 @@ public class RDMSim_TAAS {
 
 		// Initialise POMDP
 		RDMSim_TAAS pomdp = new RDMSim_TAAS();
-		pomdp.run("RDM.POMDP");
+		// -Ddomain selects the domain file (and so the reward table); see run().
+		pomdp.run(System.getProperty("domain", "RDM.POMDP").trim());
 
 		// Run simulation for the number of simulation runs defined to execute the
 		// feedback loop
