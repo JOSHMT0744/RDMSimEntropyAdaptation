@@ -1,7 +1,7 @@
 <!doctype html><html><head><meta charset='utf-8'>
-<title>RDMSim ablation figures</title>
+<title>RDMSim ablation figures - legacy reward (RDM_legacy.POMDP)</title>
 <style>body{font-family:Arial,sans-serif;margin:24px;background:#fcfcfb;color:#0b0b0b}h2{margin-top:32px;border-bottom:1px solid #ddd}.grid{display:flex;flex-wrap:wrap;gap:14px}.card{width:300px;font-size:13px}.card img{width:300px;border:1px solid #ddd;background:#fff}.card a{color:#1c5cab;text-decoration:none}</style></head><body>
-<h1>RDMSim ablation figures</h1>
+<h1>RDMSim ablation figures - legacy reward (RDM_legacy.POMDP)</h1>
 <p>Each figure: mean ± 1 SD across 5 seeds (SD within scenario), or a 95% CI of the CRN-paired difference on comparison plots. Click for the interactive version; a 3× PNG sits next to each HTML file.</p>
 <h2>bars (3)</h2><div class='grid'>
 <div class='card'><a href='bars/MON1.html'><img loading='lazy' src='bars/MON1.png'><br>MON1</a></div>
@@ -29,13 +29,40 @@
 <div class='card'><a href='paired/vs_static_MON3.html'><img loading='lazy' src='paired/vs_static_MON3.png'><br>vs_static_MON3</a></div>
 <div class='card'><a href='paired/vs_static_rt_share.html'><img loading='lazy' src='paired/vs_static_rt_share.png'><br>vs_static_rt_share</a></div>
 </div>
-<h2>timeseries (55)</h2><div class='grid'>
+<h2>threshold_paired (12)</h2><div class='grid'>
+<div class='card'><a href='threshold_paired/lambda_MON1.html'><img loading='lazy' src='threshold_paired/lambda_MON1.png'><br>lambda_MON1</a></div>
+<div class='card'><a href='threshold_paired/lambda_MON2.html'><img loading='lazy' src='threshold_paired/lambda_MON2.png'><br>lambda_MON2</a></div>
+<div class='card'><a href='threshold_paired/lambda_MON3.html'><img loading='lazy' src='threshold_paired/lambda_MON3.png'><br>lambda_MON3</a></div>
+<div class='card'><a href='threshold_paired/lambda_rt_share.html'><img loading='lazy' src='threshold_paired/lambda_rt_share.png'><br>lambda_rt_share</a></div>
+<div class='card'><a href='threshold_paired/vs_bayes_MON1.html'><img loading='lazy' src='threshold_paired/vs_bayes_MON1.png'><br>vs_bayes_MON1</a></div>
+<div class='card'><a href='threshold_paired/vs_bayes_MON2.html'><img loading='lazy' src='threshold_paired/vs_bayes_MON2.png'><br>vs_bayes_MON2</a></div>
+<div class='card'><a href='threshold_paired/vs_bayes_MON3.html'><img loading='lazy' src='threshold_paired/vs_bayes_MON3.png'><br>vs_bayes_MON3</a></div>
+<div class='card'><a href='threshold_paired/vs_bayes_rt_share.html'><img loading='lazy' src='threshold_paired/vs_bayes_rt_share.png'><br>vs_bayes_rt_share</a></div>
+<div class='card'><a href='threshold_paired/vs_static_MON1.html'><img loading='lazy' src='threshold_paired/vs_static_MON1.png'><br>vs_static_MON1</a></div>
+<div class='card'><a href='threshold_paired/vs_static_MON2.html'><img loading='lazy' src='threshold_paired/vs_static_MON2.png'><br>vs_static_MON2</a></div>
+<div class='card'><a href='threshold_paired/vs_static_MON3.html'><img loading='lazy' src='threshold_paired/vs_static_MON3.png'><br>vs_static_MON3</a></div>
+<div class='card'><a href='threshold_paired/vs_static_rt_share.html'><img loading='lazy' src='threshold_paired/vs_static_rt_share.png'><br>vs_static_rt_share</a></div>
+</div>
+<h2>threshold_response (6)</h2><div class='grid'>
+<div class='card'><a href='threshold_response/joint.html'><img loading='lazy' src='threshold_response/joint.png'><br>joint</a></div>
+<div class='card'><a href='threshold_response/mean_abs_qgap.html'><img loading='lazy' src='threshold_response/mean_abs_qgap.png'><br>mean_abs_qgap</a></div>
+<div class='card'><a href='threshold_response/MON1.html'><img loading='lazy' src='threshold_response/MON1.png'><br>MON1</a></div>
+<div class='card'><a href='threshold_response/MON2.html'><img loading='lazy' src='threshold_response/MON2.png'><br>MON2</a></div>
+<div class='card'><a href='threshold_response/MON3.html'><img loading='lazy' src='threshold_response/MON3.png'><br>MON3</a></div>
+<div class='card'><a href='threshold_response/rt_share.html'><img loading='lazy' src='threshold_response/rt_share.png'><br>rt_share</a></div>
+</div>
+<h2>threshold_violins (6)</h2><div class='grid'>
+<div class='card'><a href='threshold_violins/s0/f0_8.html'><img loading='lazy' src='threshold_violins/s0/f0_8.png'><br>s0/f0_8</a></div>
+<div class='card'><a href='threshold_violins/s0/f0_825.html'><img loading='lazy' src='threshold_violins/s0/f0_825.png'><br>s0/f0_825</a></div>
+<div class='card'><a href='threshold_violins/s0/f0_85.html'><img loading='lazy' src='threshold_violins/s0/f0_85.png'><br>s0/f0_85</a></div>
+<div class='card'><a href='threshold_violins/s0/f0_9.html'><img loading='lazy' src='threshold_violins/s0/f0_9.png'><br>s0/f0_9</a></div>
+<div class='card'><a href='threshold_violins/s0/f0_95.html'><img loading='lazy' src='threshold_violins/s0/f0_95.png'><br>s0/f0_95</a></div>
+<div class='card'><a href='threshold_violins/s0/f1.html'><img loading='lazy' src='threshold_violins/s0/f1.png'><br>s0/f1</a></div>
+</div>
+<h2>timeseries (40)</h2><div class='grid'>
 <div class='card'><a href='timeseries/lam0/bw.html'><img loading='lazy' src='timeseries/lam0/bw.png'><br>lam0/bw</a></div>
 <div class='card'><a href='timeseries/lam0/gamma.html'><img loading='lazy' src='timeseries/lam0/gamma.png'><br>lam0/gamma</a></div>
 <div class='card'><a href='timeseries/lam0/links.html'><img loading='lazy' src='timeseries/lam0/links.png'><br>lam0/links</a></div>
-<div class='card'><a href='timeseries/lam0/MON1.html'><img loading='lazy' src='timeseries/lam0/MON1.png'><br>lam0/MON1</a></div>
-<div class='card'><a href='timeseries/lam0/MON2.html'><img loading='lazy' src='timeseries/lam0/MON2.png'><br>lam0/MON2</a></div>
-<div class='card'><a href='timeseries/lam0/MON3.html'><img loading='lazy' src='timeseries/lam0/MON3.png'><br>lam0/MON3</a></div>
 <div class='card'><a href='timeseries/lam0/rt_share.html'><img loading='lazy' src='timeseries/lam0/rt_share.png'><br>lam0/rt_share</a></div>
 <div class='card'><a href='timeseries/lam0/surprise_BF.html'><img loading='lazy' src='timeseries/lam0/surprise_BF.png'><br>lam0/surprise_BF</a></div>
 <div class='card'><a href='timeseries/lam0/surprise_CC.html'><img loading='lazy' src='timeseries/lam0/surprise_CC.png'><br>lam0/surprise_CC</a></div>
@@ -44,9 +71,6 @@
 <div class='card'><a href='timeseries/lam10/bw.html'><img loading='lazy' src='timeseries/lam10/bw.png'><br>lam10/bw</a></div>
 <div class='card'><a href='timeseries/lam10/gamma.html'><img loading='lazy' src='timeseries/lam10/gamma.png'><br>lam10/gamma</a></div>
 <div class='card'><a href='timeseries/lam10/links.html'><img loading='lazy' src='timeseries/lam10/links.png'><br>lam10/links</a></div>
-<div class='card'><a href='timeseries/lam10/MON1.html'><img loading='lazy' src='timeseries/lam10/MON1.png'><br>lam10/MON1</a></div>
-<div class='card'><a href='timeseries/lam10/MON2.html'><img loading='lazy' src='timeseries/lam10/MON2.png'><br>lam10/MON2</a></div>
-<div class='card'><a href='timeseries/lam10/MON3.html'><img loading='lazy' src='timeseries/lam10/MON3.png'><br>lam10/MON3</a></div>
 <div class='card'><a href='timeseries/lam10/rt_share.html'><img loading='lazy' src='timeseries/lam10/rt_share.png'><br>lam10/rt_share</a></div>
 <div class='card'><a href='timeseries/lam10/surprise_BF.html'><img loading='lazy' src='timeseries/lam10/surprise_BF.png'><br>lam10/surprise_BF</a></div>
 <div class='card'><a href='timeseries/lam10/surprise_CC.html'><img loading='lazy' src='timeseries/lam10/surprise_CC.png'><br>lam10/surprise_CC</a></div>
@@ -55,9 +79,6 @@
 <div class='card'><a href='timeseries/lam2/bw.html'><img loading='lazy' src='timeseries/lam2/bw.png'><br>lam2/bw</a></div>
 <div class='card'><a href='timeseries/lam2/gamma.html'><img loading='lazy' src='timeseries/lam2/gamma.png'><br>lam2/gamma</a></div>
 <div class='card'><a href='timeseries/lam2/links.html'><img loading='lazy' src='timeseries/lam2/links.png'><br>lam2/links</a></div>
-<div class='card'><a href='timeseries/lam2/MON1.html'><img loading='lazy' src='timeseries/lam2/MON1.png'><br>lam2/MON1</a></div>
-<div class='card'><a href='timeseries/lam2/MON2.html'><img loading='lazy' src='timeseries/lam2/MON2.png'><br>lam2/MON2</a></div>
-<div class='card'><a href='timeseries/lam2/MON3.html'><img loading='lazy' src='timeseries/lam2/MON3.png'><br>lam2/MON3</a></div>
 <div class='card'><a href='timeseries/lam2/rt_share.html'><img loading='lazy' src='timeseries/lam2/rt_share.png'><br>lam2/rt_share</a></div>
 <div class='card'><a href='timeseries/lam2/surprise_BF.html'><img loading='lazy' src='timeseries/lam2/surprise_BF.png'><br>lam2/surprise_BF</a></div>
 <div class='card'><a href='timeseries/lam2/surprise_CC.html'><img loading='lazy' src='timeseries/lam2/surprise_CC.png'><br>lam2/surprise_CC</a></div>
@@ -66,9 +87,6 @@
 <div class='card'><a href='timeseries/lam20/bw.html'><img loading='lazy' src='timeseries/lam20/bw.png'><br>lam20/bw</a></div>
 <div class='card'><a href='timeseries/lam20/gamma.html'><img loading='lazy' src='timeseries/lam20/gamma.png'><br>lam20/gamma</a></div>
 <div class='card'><a href='timeseries/lam20/links.html'><img loading='lazy' src='timeseries/lam20/links.png'><br>lam20/links</a></div>
-<div class='card'><a href='timeseries/lam20/MON1.html'><img loading='lazy' src='timeseries/lam20/MON1.png'><br>lam20/MON1</a></div>
-<div class='card'><a href='timeseries/lam20/MON2.html'><img loading='lazy' src='timeseries/lam20/MON2.png'><br>lam20/MON2</a></div>
-<div class='card'><a href='timeseries/lam20/MON3.html'><img loading='lazy' src='timeseries/lam20/MON3.png'><br>lam20/MON3</a></div>
 <div class='card'><a href='timeseries/lam20/rt_share.html'><img loading='lazy' src='timeseries/lam20/rt_share.png'><br>lam20/rt_share</a></div>
 <div class='card'><a href='timeseries/lam20/surprise_BF.html'><img loading='lazy' src='timeseries/lam20/surprise_BF.png'><br>lam20/surprise_BF</a></div>
 <div class='card'><a href='timeseries/lam20/surprise_CC.html'><img loading='lazy' src='timeseries/lam20/surprise_CC.png'><br>lam20/surprise_CC</a></div>
@@ -77,9 +95,6 @@
 <div class='card'><a href='timeseries/lam5/bw.html'><img loading='lazy' src='timeseries/lam5/bw.png'><br>lam5/bw</a></div>
 <div class='card'><a href='timeseries/lam5/gamma.html'><img loading='lazy' src='timeseries/lam5/gamma.png'><br>lam5/gamma</a></div>
 <div class='card'><a href='timeseries/lam5/links.html'><img loading='lazy' src='timeseries/lam5/links.png'><br>lam5/links</a></div>
-<div class='card'><a href='timeseries/lam5/MON1.html'><img loading='lazy' src='timeseries/lam5/MON1.png'><br>lam5/MON1</a></div>
-<div class='card'><a href='timeseries/lam5/MON2.html'><img loading='lazy' src='timeseries/lam5/MON2.png'><br>lam5/MON2</a></div>
-<div class='card'><a href='timeseries/lam5/MON3.html'><img loading='lazy' src='timeseries/lam5/MON3.png'><br>lam5/MON3</a></div>
 <div class='card'><a href='timeseries/lam5/rt_share.html'><img loading='lazy' src='timeseries/lam5/rt_share.png'><br>lam5/rt_share</a></div>
 <div class='card'><a href='timeseries/lam5/surprise_BF.html'><img loading='lazy' src='timeseries/lam5/surprise_BF.png'><br>lam5/surprise_BF</a></div>
 <div class='card'><a href='timeseries/lam5/surprise_CC.html'><img loading='lazy' src='timeseries/lam5/surprise_CC.png'><br>lam5/surprise_CC</a></div>
