@@ -6,10 +6,12 @@ Two modes:
       Per-run report, <run dir>/charts.html. This is the call RDMSim_TAAS.java makes at
       the end of a run, so its flags are a stable contract.
 
-  python createCharts.py --grid [--families lambda,bars,mixture,paired,timeseries,violins]
-      Paper figures for the ablation grid, from experiments/results.csv and the per-cell
-      logs, written to figures/ as HTML + PNG with an index.html. Every level plot
-      is mean +/- 1 SD across seeds; comparisons are 95% CIs of CRN-paired differences.
+  python createCharts.py --grid [--reward joint|legacy] [--families lambda,bars,...,thresholds]
+      Paper figures for the ablation grid, written as HTML + PNG with an index.html. Every
+      level plot is mean +/- 1 SD across seeds; comparisons are 95% CIs of CRN-paired
+      differences. --reward picks the result set, as run_ablation.py --domain wrote it:
+        joint  (default) experiments/results_joint.csv + cells_joint/ -> figures/
+        legacy           experiments/results.csv + cells/             -> figures_legacy/
 
 NFR thresholds are read from config_log_files/configuration.json (as RDMSim computes them);
 the --mon*-threshold flags override that when given.
@@ -31,7 +33,29 @@ logger.add(sys.stderr, level="INFO",
 from charts import data, single_run  # noqa: E402  (after logger setup)
 from charts.data import read_run_dir as getData  # noqa: E402,F401  (old public name)
 
-FAMILIES = ["lambda", "bars", "mixture", "paired", "timeseries", "violins"]
+FAMILIES = ["lambda", "bars", "mixture", "paired", "timeseries", "violins", "thresholds"]
+
+# --reward -> (results CSV, per-cell root, figures directory, gallery title). Mirrors
+# run_ablation.py --domain: the joint-satisfaction reward (domains/RDM.POMDP) is the
+# default, and the earlier table (RDM_legacy.POMDP) keeps its own outputs.
+REWARD_PATHS = {
+    "joint": (data.PROJECT_ROOT / "experiments" / "results_joint.csv",
+              data.PROJECT_ROOT / "experiments" / "cells_joint",
+              data.PROJECT_ROOT / "figures",
+              "RDMSim ablation figures - joint-satisfaction reward"),
+    "legacy": (data.DEFAULT_CSV, data.DEFAULT_CELLS,
+               data.PROJECT_ROOT / "figures_legacy",
+               "RDMSim ablation figures - legacy reward (RDM_legacy.POMDP)"),
+}
+
+
+def resolve_reward_paths(args) -> None:
+    """Fill --csv, --cells-root and --figures-dir left unset from --reward."""
+    csv, cells, figures, title = REWARD_PATHS[args.reward]
+    args.csv = args.csv or str(csv)
+    args.cells_root = args.cells_root or str(cells)
+    args.figures_dir = args.figures_dir or str(figures)
+    args.gallery_title = title
 
 
 def run(data_dir=None, mon1_threshold=None, mon2_threshold=None, mon3_threshold=None,
@@ -52,13 +76,13 @@ def run_grid(args) -> Path:
     from charts.export import Exporter
 
     started = time.time()
+    resolve_reward_paths(args)
+    logger.info("Reward '{}': {} + {} -> {}", args.reward, args.csv, args.cells_root, args.figures_dir)
     families = set(FAMILIES if args.families == "all" else
                    [f.strip() for f in args.families.split(",") if f.strip()])
     unknown = families - set(FAMILIES)
     if unknown:
         raise SystemExit(f"--families: unknown {sorted(unknown)}; choose from {FAMILIES} or all")
-    lambdas = ([0.0, 2.0, 5.0, 10.0, 20.0] if args.lambdas == "all" else
-               [float(x) for x in args.lambdas.split(",") if x.strip()])
 
     thresholds = data.thresholds_from_config(
         args.config, (args.mon1_threshold, args.mon2_threshold, args.mon3_threshold))
@@ -67,6 +91,10 @@ def run_grid(args) -> Path:
     descriptions = data.scenario_descriptions(args.config)
     grid = data.load_grid(args.csv)
     logger.info("Loaded {} completed cell(s) from {}", len(grid), args.csv or data.DEFAULT_CSV)
+    # "all" = the lambdas this result set actually ran, so a partial grid gets no empty figures.
+    lambdas = (sorted(float(x) for x in grid.loc[grid["baseline"] == "", "lam"].dropna().unique())
+               if args.lambdas == "all" else
+               [float(x) for x in args.lambdas.split(",") if x.strip()])
 
     # One run per scenario is enough to catch a config edited after the grid ran.
     for scenario in sorted(grid["scenario"].unique()):
@@ -75,6 +103,15 @@ def run_grid(args) -> Path:
 
     exporter = Exporter(args.figures_dir, static=not args.html_only)
     grid_figures.build_all(grid, exporter, descriptions, families, thresholds)
+
+    if "thresholds" in families:
+        # NFR threshold-tightening ablation: only the cells run at some factor != 1 (and
+        # their factor-1 partners). Everything above uses the published thresholds only.
+        from charts import threshold_figures
+        written = threshold_figures.build_all(exporter, descriptions, args.csv, args.cells_root,
+                                              use_cache=not args.no_cache)
+        if not written:
+            logger.info("No threshold-tightening cells in {}; skipping that family", args.csv)
 
     if families & {"timeseries", "violins"}:
         series = data.load_timeseries(grid, args.cells_root, use_cache=not args.no_cache)
@@ -85,7 +122,7 @@ def run_grid(args) -> Path:
 
     logger.info("Wrote {} HTML figure(s); rendering static copies", len(exporter.written))
     exporter.flush()
-    index = exporter.write_index()
+    index = exporter.write_index(args.gallery_title)
     logger.info("Done in {:.0f}s. Open {}", time.time() - started, index)
     return index
 
@@ -113,14 +150,19 @@ def build_parser() -> argparse.ArgumentParser:
 
     grid = parser.add_argument_group("grid mode")
     grid.add_argument("--grid", action="store_true", help="build the ablation-grid paper figures")
-    grid.add_argument("--csv", default=str(data.DEFAULT_CSV), help="results.csv from run_ablation.py")
-    grid.add_argument("--cells-root", default=str(data.DEFAULT_CELLS), help="per-cell output root")
-    grid.add_argument("--figures-dir", default=str(data.PROJECT_ROOT / "figures"),
-                      help="where figures are written (default: figures/)")
+    grid.add_argument("--reward", choices=sorted(REWARD_PATHS), default="joint",
+                      help="result set to chart: joint (default; results_joint.csv, cells_joint/ "
+                           "-> figures/) or legacy (results.csv, cells/ -> figures_legacy/)")
+    grid.add_argument("--csv", default=None,
+                      help="results CSV from run_ablation.py (default: from --reward)")
+    grid.add_argument("--cells-root", default=None, help="per-cell output root (default: from --reward)")
+    grid.add_argument("--figures-dir", default=None,
+                      help="where figures are written (default: from --reward)")
     grid.add_argument("--families", default="all",
                       help=f"comma list from {','.join(FAMILIES)} (default: all)")
     grid.add_argument("--lambdas", default="all",
-                      help="lambda values for the time-series and violin figures (default: all)")
+                      help="lambda values for the time-series and violin figures (default: all "
+                           "the result set ran)")
     grid.add_argument("--window", type=int, default=25,
                       help="trailing window for the time-series figures (default: 25)")
     grid.add_argument("--html-only", action="store_true",

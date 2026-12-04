@@ -233,7 +233,11 @@ def cell_dir(cells_root: Path, row) -> Path:
         arm = f"fixed_{row['baseline']}"
     else:
         arm = run_ablation.arm_name(row["learning"], float(row["lam"]))
-    return Path(cells_root) / f"s{int(row['scenario'])}" / arm / f"seed{int(row['seed'])}"
+    root = Path(cells_root)
+    factor = float(row.get("threshold_factor", 1.0) or 1.0)
+    if not run_ablation.is_baseline_factor(factor):
+        root = root / run_ablation.factor_tag(factor)
+    return root / f"s{int(row['scenario'])}" / arm / f"seed{int(row['seed'])}"
 
 
 def scenario_descriptions(config_path: str | Path | None = None) -> dict[int, str]:
@@ -297,28 +301,30 @@ def _read_series(path: Path, columns: list[str], horizon: int) -> dict[str, np.n
 
 
 def load_timeseries(grid: pd.DataFrame, cells_root: str | Path | None = None,
-                    use_cache: bool = True) -> dict[tuple[int, str, int], pd.DataFrame]:
+                    use_cache: bool = True, cache_path: str | Path | None = None
+                    ) -> dict[tuple[int, str, int], pd.DataFrame]:
     """Per-step frame for every cell in ``grid``, keyed by (scenario, arm, seed).
 
     Reading ~8 files x 980 cells is minutes on this disk, so the result is pickled and
     reused while the set of cells and their runSummary.txt mtimes are unchanged.
     """
     root = Path(cells_root) if cells_root else DEFAULT_CELLS
+    cache = Path(cache_path) if cache_path else TIMESERIES_CACHE
     directories = {(int(r["scenario"]), r["arm"], int(r["seed"])): (cell_dir(root, r), int(r["timesteps"]))
                    for _, r in grid.iterrows()}
     signature = tuple(sorted(
         (key, (d / "runSummary.txt").stat().st_mtime if (d / "runSummary.txt").exists() else 0.0)
         for key, (d, _) in directories.items()))
 
-    if use_cache and TIMESERIES_CACHE.exists():
+    if use_cache and cache.exists():
         try:
-            with TIMESERIES_CACHE.open("rb") as handle:
+            with cache.open("rb") as handle:
                 cached = pickle.load(handle)
             if cached.get("signature") == signature:
                 logger.info("Stage: per-step series loaded from cache ({} cells)", len(cached["data"]))
                 return cached["data"]
         except Exception as exc:
-            logger.warning("Ignoring unreadable cache {} ({})", TIMESERIES_CACHE, exc)
+            logger.warning("Ignoring unreadable cache {} ({})", cache, exc)
 
     logger.info("Stage: reading per-step logs of {} cells (cached afterwards)", len(directories))
     data: dict[tuple[int, str, int], pd.DataFrame] = {}
@@ -332,7 +338,7 @@ def load_timeseries(grid: pd.DataFrame, cells_root: str | Path | None = None,
         if count % 100 == 0:
             logger.info("  {}/{} cells read", count, len(directories))
 
-    TIMESERIES_CACHE.parent.mkdir(parents=True, exist_ok=True)
-    with TIMESERIES_CACHE.open("wb") as handle:
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    with cache.open("wb") as handle:
         pickle.dump({"signature": signature, "data": data}, handle, protocol=pickle.HIGHEST_PROTOCOL)
     return data

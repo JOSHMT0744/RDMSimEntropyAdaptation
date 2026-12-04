@@ -89,6 +89,44 @@ def goal_text(index: int, thresholds) -> str:
             f"{nfr['unit_short']}{share}: {nfr['goal']} {nfr['quantity']}")
 
 
+def meets(value: float, threshold: float, op: str) -> bool:
+    """Whether a value satisfies an NFR threshold in its direction (">=" or "<=")."""
+    return bool(value >= threshold) if op == ">=" else bool(value <= threshold)
+
+
+def _mark(value: float, threshold: float, op: str) -> str:
+    return "✓" if meets(value, threshold, op) else "✗"
+
+
+def average_verdict(label: str, seed_means, threshold: float, op: str,
+                    median: float | None = None) -> str:
+    """Tick label judging an arm by its time average, the way RDMSim defines its NFRs
+    ("on average" over the run): the mean of the per-run averages with a pass/fail mark, the
+    median of every timestep pooled with its own mark when given, then how many runs' own
+    averages meet the threshold."""
+    means = np.asarray([m for m in seed_means if m is not None], dtype=float)
+    means = means[np.isfinite(means)]
+    if means.size == 0:
+        return label
+    mean = float(means.mean())
+    met = sum(meets(m, threshold, op) for m in means)
+    verdict = f"<b>mean {mean:.0f} {_mark(mean, threshold, op)}</b>"
+    if median is not None and np.isfinite(median):
+        verdict += f"<br>med {median:.0f} {_mark(median, threshold, op)}"
+    return f"{label}<br>{verdict}<br>{met}/{means.size} runs"
+
+
+def median_marker(x_label: str, median: float, hover: str) -> go.Scatter:
+    """Hollow diamond at the median of an arm's pooled per-step values, beside the black
+    mean marker: where the two part, the distribution is skewed (e.g. a policy that mixes
+    MST and RT has a bimodal monitorable)."""
+    return go.Scatter(
+        x=[x_label], y=[median], mode="markers", showlegend=False,
+        marker=dict(color="white", size=9, symbol="diamond",
+                    line=dict(width=1.6, color=INK)),
+        hovertemplate=f"{hover}<br>median of all timesteps pooled %{{y:.1f}}<extra></extra>")
+
+
 def with_subtitle(title: str, subtitle: str) -> str:
     """Two-line figure title: the claim, then a smaller line of definitions."""
     return f"{title}<br><span style='font-size:13px'>{subtitle}</span>"
@@ -192,13 +230,12 @@ def add_threshold(fig: go.Figure, value: float, op: str, row: int, col: int,
 
 
 def add_analytic_refs(fig: go.Figure, scenario: int, nfr_index: int, row: int, col: int) -> None:
-    """Dashed always-MST / dotted always-RT satisfaction rates (analytic, analyse.TRUTH)."""
-    truth = analyse.TRUTH.get(scenario)
-    if not truth:
-        return
-    fig.add_hline(y=truth["mst"][nfr_index], line=dict(color=REFERENCE_COLOUR, width=1.2, dash="dash"),
+    """Dashed always-MST / dotted always-RT expected time averages of one monitorable
+    (analytic, truth.means), in the monitorable's own units."""
+    means = analyse.truth.means(scenario)
+    fig.add_hline(y=means["mst"][nfr_index], line=dict(color=REFERENCE_COLOUR, width=1.2, dash="dash"),
                   row=row, col=col)
-    fig.add_hline(y=truth["rt"][nfr_index], line=dict(color=REFERENCE_COLOUR, width=1.2, dash="dot"),
+    fig.add_hline(y=means["rt"][nfr_index], line=dict(color=REFERENCE_COLOUR, width=1.2, dash="dot"),
                   row=row, col=col)
 
 
