@@ -49,6 +49,12 @@ Cost (MC), Maximization of Reliability (MR), and Maximization of Performance (MP
 
 ### Why the directions differ
 
+> **Tightening.** To make an NFR *harder* to satisfy, move its threshold towards the goal:
+> raise `link_threshold` (MR, `>=`); lower `bandwidth_threshold` (MC, `<=`) and
+> `writing_times_threshold` (MP, `<=`). MP lowers despite being a "maximisation" NFR. The
+> threshold-tightening ablation applies exactly this; see
+> [ABLATION.md §10](ABLATION.md#10-nfr-threshold-tightening-ablation).
+
 MR is a *maximisation* goal, so more active links is better and satisfaction is `>=`. MC and MP
 are stated as minimisation of the underlying quantity — cost and writing time — so satisfaction
 is `<=`. "Maximisation of Performance" is achieved by *minimising* time to write; the NFR name and

@@ -13,6 +13,7 @@ project.
 - [7. Troubleshooting](#7-troubleshooting)
 - [8. Verification checklist](#8-verification-checklist)
 - [9. Extending the grid](#9-extending-the-grid)
+- [10. NFR threshold-tightening ablation](#10-nfr-threshold-tightening-ablation)
 
 ---
 
@@ -158,7 +159,8 @@ Then the full grid, in batches so it can be interrupted:
 python experiments/run_ablation.py --batch-size 100 --jobs 4 --heap 1g   # repeat
 python experiments/run_ablation.py --list                               # until nothing pending
 python experiments/analyse.py
-python createCharts.py --grid                                           # figures -> figures/
+python createCharts.py --grid                                           # figures -> figures/ (joint reward)
+python createCharts.py --grid --reward legacy                           # earlier reward -> figures_legacy/
 ```
 
 All commands run from the **project root** — config and domain lookups are relative to the
@@ -183,6 +185,7 @@ minus `--exclude`.
 | `--arms` | — | explicit `learning:lambda` pairs, e.g. `smile-MIP:5,bayes:0`; **overrides** `--learning`/`--lambdas` |
 | `--exclude` | — | subtract arms or whole scenarios: `static:20,scenario=0` |
 | `--seeds` | `222-226` | seed list or range |
+| `--threshold-factors` | `1` | NFR threshold tightening factors, or `all` for 1,0.95,0.9,0.85,0.825,0.8; see [§10](#10-nfr-threshold-tightening-ablation) |
 | `--timesteps` | `1000` | horizon per run |
 | `--crn` / `--no-crn` | `--crn` | common random numbers on/off |
 
@@ -409,11 +412,11 @@ failed cell keeps everything needed to diagnose it.
 | `seed` | `runSeed` |
 | `timesteps` | horizon actually run |
 | `crn` | whether common random numbers were used |
-| `MON1_rate`, `MON2_rate`, `MON3_rate` | per-NFR satisfaction rate over the whole run |
+| `MON1_rate`, `MON2_rate`, `MON3_rate` | fraction of timesteps meeting each NFR. Raw data only: no report or figure judges on it |
 | `joint_rate` | fraction of timesteps at which all three NFRs were satisfied **at the same step**, from the per-step flags in `MON{1,2,3}Sat.txt`; empty if those logs were pruned |
 | `MON1_belief`, `MON2_belief`, `MON3_belief` | mean belief marginal for that NFR |
 | `rt_share` | fraction of timesteps the RT topology was chosen |
-| `mean_links`, `mean_bw`, `mean_ttw` | mean monitorables (links, Gbps, ms) |
+| `mean_links`, `mean_bw`, `mean_ttw` | each run's time average of the monitorables (links, Gbps, ms): **the quantity every NFR is judged on** |
 | `mean_abs_qgap` | mean \|Q_MST − Q_RT\|; the scale λ must be read against. Empty for baselines (no solve) |
 | `mean_gamma` | mean SMiLe γ. `0` for `bayes` (γ is logged as 0 when surprise updating is off); empty for `static` (never computed) |
 | `state_change_rate` | fraction of recorded transitions that changed POMDP state |
@@ -425,13 +428,15 @@ monotone increasing in active links while MON1 wants links high, so within a ste
 flags are negatively correlated: always-MST in S0 has a per-NFR product of 0.464 × 0.811 ×
 0.929 ≈ 0.35 but a joint rate of only 0.254. `joint_rate` is the measured co-occurrence, and
 it obeys the mixture line too (analytic values in the "All three" column of the ground-truth
-table). It is reported in `analyse.py`'s tables, mixture check and paired tests; the figures
-plot MON1–MON3 only. Older CSVs gain the column with `run_ablation.py --aggregate-only`.
+table). Like the other per-step rates it is kept as raw data only: reports and figures judge
+each NFR on the run's time average (`mean_*` against `thr_*`; `MON*_avg_met`,
+`joint_avg_met`). Older CSVs gain the columns with `run_ablation.py --aggregate-only`.
 
 ### Figures
 
 ```bash
-python createCharts.py --grid                          # everything -> figures/
+python createCharts.py --grid                          # everything -> figures/ (joint reward)
+python createCharts.py --grid --reward legacy          # earlier reward table -> figures_legacy/
 python createCharts.py --grid --families lambda,bars   # a subset
 python createCharts.py --grid --html-only              # no kaleido needed
 ```
@@ -447,12 +452,12 @@ maximise active links".
 
 | Family | Files | What it shows |
 |---|---|---|
-| `lambda_response/` | `rt_share`, `MON1..3` | metric vs λ, one line per learning config |
-| `bars/` | `MON1..3` | mean measured value (links / Gbps / ms) per config, coloured by λ, plus the fixed baselines, with the red threshold line |
-| `mixture/` | `MON1..3` | every arm at (RT share, rate) against the analytic line: the validity figure |
-| `paired/` | `vs_static_*`, `vs_bayes_*`, `pooled_tests.csv` | forest plots of CRN-paired differences at the same λ |
-| `timeseries/lam<λ>/` | `rt_share`, `MON1..3`, `links`, `bw`, `ttw`, `gamma`, `surprise_*` | per-step series over the run, every timestep |
-| `violins/s<N>/` | `lam<λ>` | raw monitorable distributions with the NFR threshold |
+| `lambda_response/` | `rt_share`, `MON1..3` | RT share, or each NFR's per-run time average with the red threshold, vs λ, one line per learning config |
+| `bars/` | `MON1..3` | per-run time average (links / Gbps / ms) per config, coloured by λ, plus the fixed baselines, with the red threshold line |
+| `mixture/` | `MON1..3` | every arm at (RT share, time average) against the analytic line and the threshold: the validity figure |
+| `paired/` | `vs_static_*`, `vs_bayes_*`, `pooled_tests.csv` | forest plots of CRN-paired differences of the time averages at the same λ |
+| `timeseries/lam<λ>/` | `rt_share`, `links`, `bw`, `ttw`, `gamma`, `surprise_*` | per-step series over the run, every timestep |
+| `violins/s<N>/` | `lam<λ>` | raw monitorable distributions with the NFR threshold, mean and pooled median |
 
 **Reading the error bars.**
 
@@ -474,7 +479,8 @@ maximise active links".
 - Red lines are the NFR thresholds, derived from `config_log_files/configuration.json`
   exactly as RDMSim computes them. If a run's `runSummary.txt` recorded different values,
   the script warns: the config was edited after the grid ran.
-- Dashed and dotted grey lines are the analytic always-MST and always-RT rates.
+- Dashed and dotted grey lines are the analytic always-MST and always-RT expected time
+  averages (`truth.means`).
 
 The per-step logs of all cells are cached in `experiments/analysis/timeseries_cache.pkl`
 after the first read, and refreshed automatically when any cell is re-run.
@@ -619,3 +625,118 @@ new name too.
 anything outside 0–6, so a new scenario needs the deviation bounds set through
 `UncertaintyScenario`'s setters rather than the scenario index), and add its analytic row to
 `TRUTH` in `analyse.py` and `EXPECTED` in `CRNVerify.java`.
+
+---
+
+## 10. NFR threshold-tightening ablation
+
+**Question.** How does each algorithm perform as the NFR requirements become harder to
+meet, with everything else held fixed? This is the RDMSim counterpart of `ABL4_NFR` in the
+upstream DeltaIoT implementation, which tightened its MEC/RPL thresholds in lockstep with
+λ, surprise measure and environment fixed.
+
+### Tightening, per NFR direction
+
+One factor *f* tightens all three thresholds together. Each moves in the direction that
+makes its own NFR harder to satisfy:
+
+| Key | Monitorable | NFR | Goal | Satisfied when | Tightened value |
+|---|---|---|---|---|---|
+| `link_threshold` | MON1 active links | MR | maximise | `>=` | **35 / f** (raised) |
+| `bandwidth_threshold` | MON2 bandwidth | MC | minimise | `<=` | **40 · f** (lowered) |
+| `writing_times_threshold` | MON3 time to write | MP | minimise | `<=` | **45 · f** (lowered) |
+
+MP is "Maximisation of Performance", but it is measured as write time, which is minimised,
+so its threshold goes **down** when tightened. See [NFR-MAPPING.md](NFR-MAPPING.md).
+
+| f | links ≥ | bandwidth ≤ | time to write ≤ |
+|---|---|---|---|
+| 1 (published) | 35% → 105 | 40% → 3600 | 45% → 2700 ms |
+| 0.95 | 36.84% → 110.5 | 38% → 3420 | 42.75% → 2565 ms |
+| 0.9 | 38.89% → 116.7 | 36% → 3240 | 40.5% → 2430 ms |
+| 0.85 | 41.18% → 123.5 | 34% → 3060 | 38.25% → 2295 ms |
+| 0.825 | 42.42% → 127.3 | 33% → 2970 | 37.13% → 2228 ms |
+| 0.8 | 43.75% → 131.3 | 32% → 2880 | 36% → 2160 ms |
+
+### Scope, and why
+
+| Dimension | Value | Reason |
+|---|---|---|
+| Scenario | S0 | No environmental deviation, so the constraint is the only thing that changes. S3/S6 can be added later without re-running anything. |
+| Learning | `static`, `bayes`, `smile-CC`, `smile-MIP` | `static` is the non-adaptive control, `bayes` is plain learning, MIP is the method, CC is the upstream comparison. `smile-BF` is dropped: it matches CC within 0.01 everywhere in the main grid. |
+| λ | 0, 2 | λ=0 is plain Perseus. λ=2 is the elbow of the λ response for `static` (RT share 0.10 → 0.38), while learned models (\|Q-gap\| ≈ 10) are still near-greedy there. Tightening is expected to shrink the Q-gap, so `mean_abs_qgap` shows whether λ=2 starts to act on them. |
+| Baselines | `fixed_mst`, `fixed_rt` | Endpoints of the mixture line, and the direct check that the override took effect. `fixed_random` is dropped: it was the λ→∞ reference. |
+| Seeds × horizon | 222–226 × 1000 | Same as the main grid, so f = 1 reuses its cells. |
+
+That is 300 cells. The 50 at f = 1 are the main grid's own S0 cells (same key, same
+directory), so **250 new cells, ~2.8 h at `--jobs 4`**. `static` at λ=0 (~800 s/cell) is
+about half of that.
+
+### Running it
+
+```bash
+python experiments/run_ablation.py --threshold-factors all --scenarios 0 \
+    --learning static,bayes,smile-CC,smile-MIP --lambdas 0,2 --baselines mst,rt --dry-run
+# then the same without --dry-run, plus --jobs 4 --heap 1g
+python experiments/analyse.py
+python createCharts.py --grid --families thresholds
+```
+
+### How it works
+
+- **Per-cell thresholds.** The driver passes `-Dthresholds=L,B,W` (percentages) for f ≠ 1.
+  `remotemirroring.ThresholdOverride` writes them into RDMSim's `Monitorables` through its
+  public setters, with the jar's own `percent × capacity / 100` arithmetic and 0–100
+  validation. `configuration.json` is never edited, so concurrent cells are safe. RDMSim
+  sets thresholds once, at load, and every satisfaction check reads that one object.
+- **Fail-loud invariant.** Every timestep asserts the thresholds still equal those the run
+  started with. `runSummary.txt` records them as absolutes and percentages, plus
+  `threshold_override`. On aggregation, the driver warns if those disagree with the
+  cell's factor.
+- **Layout.** f ≠ 1 cells live under `cells/tf0_95/s0/...` with manifest keys
+  `tf0_95/s0/<arm>/seed<N>`. f = 1 keys and paths are exactly the main grid's.
+- **CSV.** New columns `threshold_factor`, `thr_links`, `thr_bw`, `thr_ttw` (absolute).
+  `analyse.load_rows` and the main figures default to f = 1 rows, so the published-
+  threshold reports are byte-identical whether or not threshold cells exist.
+- **Ground truth at every f.** `experiments/truth.py` computes the analytic always-MST /
+  always-RT rates for any (scenario, thresholds). It uses fixed-seed draws that replicate
+  `generateMonitorables`, and reproduces the `TRUTH` table within 0.002.
+  `python experiments/truth.py --scenarios 0 --factors all` prints the table.
+
+### Outputs
+
+| File | Contents |
+|---|---|
+| `analysis/threshold_response.txt` | Time averages of MON1–3 (with Y/n against each f's threshold), share of runs meeting all three on average, RT share, \|Q-gap\| vs f per arm, mean (sd), with the analytic always-MST/RT means and the RT-share range that meets all three at each f |
+| `analysis/threshold_mixture.txt` | Mixture-line residuals of the time averages at every f, in percent; seed noise is ~1–2%. That each run used its factor's thresholds is checked from the recorded `thr_*` columns. |
+| `analysis/threshold_paired.txt` | CRN-paired differences at each f (learning − static, SMiLe − Bayes, λ=2 − λ=0) with 95% t-intervals, plus the change from f=1 to the tightest f, paired by seed |
+| `analysis/threshold_summary.md` | the three above, assembled |
+| `figures/threshold_violins/s0/f<f>.png` | **the main figures**: one per factor (`f1`, `f0_95`, … `f0_8`). Raw MON1/MON2/MON3 per arm as violins (rows λ=0, λ=2) against that factor's red threshold line, with the f=1 threshold as a grey dotted line; each tick label carries that arm's mean time average and pooled median, each ✓/✗ against the threshold, and how many runs meet it. Red lines use the thresholds each run recorded in `runSummary.txt`, and the y-axes are shared across factors so only the line moves |
+| `figures/threshold_response/` | each NFR's time average vs f against the threshold (which moves with f), share of runs meeting all three, RT share and \|Q-gap\|, one line per (config, λ), with analytic references |
+| `figures/threshold_paired/` | paired differences vs f with 95% CIs |
+
+### What to expect
+
+From the analytic table, S0:
+
+| f | always-MST MON1 / MON2 / MON3 / joint | always-RT MON1 / MON2 / MON3 / joint |
+|---|---|---|
+| 1 | .463 / .812 / .930 / .255 | 1.00 / .068 / .395 / .046 |
+| 0.9 | .384 / .718 / .876 / .091 | 1.00 / .017 / .269 / .009 |
+| 0.8 | .285 / .621 / .804 / .007 | 1.00 / .000 / .152 / .000 |
+
+- **The per-NFR best action never flips.** MST still wins MON2 and MON3, and RT still wins
+  MON1.
+- **Joint satisfaction collapses** for both topologies.
+- **What tightening changes is how wrong the seeded prior is.** `RDMTransitionProb` and the
+  `.POMDP` model were calibrated for 35/40/45. The prediction to test is that the
+  learning arms' advantage over `static` grows as f falls, which is the
+  `change 1->0.8` column of `threshold_paired.txt`.
+
+### Verification
+
+1. `fixed_mst`/`fixed_rt` residuals within ~0.03 at every f (`threshold_mixture.txt`).
+2. Every f ≠ 1 `runSummary.txt` shows `threshold_override true` and that f's percentages.
+3. `monitorables.txt` threshold columns equal the override at every step. The run fails
+   otherwise.
+4. `python experiments/analyse.py` output for the published thresholds is unchanged.

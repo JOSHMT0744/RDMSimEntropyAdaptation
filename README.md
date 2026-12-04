@@ -64,9 +64,11 @@ RDMSim exemplar paper, shipped unmodified.
 `bandwidth = active_links x U{20,30}` and `time_to_write = active_links x U{10,20}`, so MON2 and
 MON3 are both monotone *increasing* in the quantity MON1 wants large. The two topologies sit on
 opposite sides of that trade-off and no policy can satisfy all three often; joint satisfaction is
-not a meaningful headline metric on this exemplar. (The ablation still records it as
-`joint_rate`, the fraction of steps with all three met at once, and tests it in
-`figures/paired/pooled_tests.csv`, but no figure plots it.)
+not a meaningful headline metric on this exemplar.
+
+**Every NFR is judged on the run's time average**: the mean of the monitorable over all
+timesteps, against its threshold. The per-step pass/fail rates are recorded in
+`results.csv` as raw data, but no report or figure judges on them.
 
 ### POMDP model
 
@@ -202,11 +204,14 @@ tests, and `summary.md`, which combines them. It works on a partial grid.
 ### 8. Build the paper figures
 
 ```bash
-python createCharts.py --grid                  # all figure families -> figures/
+python createCharts.py --grid                  # all figure families -> figures/ (joint reward)
+python createCharts.py --grid --reward legacy  # the earlier reward table -> figures_legacy/
 python createCharts.py --grid --html-only      # skip PNGs if kaleido/Chrome is unavailable
 ```
 
-This reads `results.csv` and the per-cell logs, and writes 108 figures to `figures/` as
+By default (`--reward joint`) this reads `experiments/results_joint.csv` and the per-cell logs
+under `experiments/cells_joint/`, the grid run with the joint-satisfaction reward
+(`run_ablation.py --domain RDM.POMDP`), and writes the figures to `figures/` as
 interactive HTML plus 3× PNG, with a gallery at `figures/index.html`. Open the gallery, then
 follow the reading order in **[figures/README.md](figures/README.md)**. The first step there
 is the `mixture/` validity check.
@@ -336,7 +341,8 @@ Git-ignored and rebuilt on every run.
 | `experiments/manifest.json` | per-cell status, timings and command line; drives resume | no |
 | `experiments/results.csv` | one row per completed cell (schema in [docs/ABLATION.md §6](docs/ABLATION.md#6-output-layout-and-csv-schema)) | no |
 | `experiments/analysis/` | text tables and `summary.md` from `analyse.py` | no |
-| `figures/` | paper figures from `createCharts.py --grid` ([guide](figures/README.md)) | not yet |
+| `figures/` | paper figures from `createCharts.py --grid`, joint-satisfaction reward ([guide](figures/README.md)) | not yet |
+| `figures_legacy/` | the same figures for the earlier reward table, `createCharts.py --grid --reward legacy` | not yet |
 
 ---
 
@@ -367,7 +373,8 @@ experiments/run_ablation.py       ablation grid driver (selection, resume, resou
 experiments/analyse.py            cross-cell tables and paired tests from results.csv
 createCharts.py                   per-run output_dir/charts.html; --grid builds the paper figures
 charts/                           charting package behind createCharts.py
-figures/                          generated paper figures; see figures/README.md
+figures/                          generated paper figures (joint reward); see figures/README.md
+figures_legacy/                   the same figures for the earlier reward table
 docs/ABLATION.md                  how to run and validate the ablation studies
 docs/NFR-MAPPING.md               sourced MON ↔ NFR mapping and thresholds
 requirements.txt                  Python dependencies
