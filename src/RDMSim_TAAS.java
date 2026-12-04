@@ -26,6 +26,7 @@ import remotemirroring.OutputLogger;
 import remotemirroring.RDMSimConnector;
 import remotemirroring.RDMTransitionProb;
 import remotemirroring.ScenarioOverride;
+import remotemirroring.ThresholdOverride;
 import remotemirroring.ResultsLog;
 
 import org.apache.logging.log4j.LogManager;
@@ -89,6 +90,8 @@ public class RDMSim_TAAS {
 	private double mon1Threshold = 0.0;
 	private double mon2Threshold = 0.0;
 	private double mon3Threshold = 0.0;
+	/** Percentages applied by -Dthresholds, or null when configuration.json's stand. */
+	private double[] thresholdOverride = null;
 
 	public RDMSim_TAAS() {
 		// read paramters from config file
@@ -632,9 +635,11 @@ public class RDMSim_TAAS {
 			//   bandwidth_threshold   40% of 300*30   = 3600 Gbps
 			//   writing_times_threshold 45% of 300*20 = 2700 ms
 			// POMDP.getInitialStateRDM() compares the measured monitorables against these
-			// (al >= MON1, bw <= MON2, ttw <= MON3), so we only read them back here for
-			// logging and chart generation - never overwrite them.
+			// (al >= MON1, bw <= MON2, ttw <= MON3). The one exception is -Dthresholds, which
+			// the threshold-tightening ablation uses to set them per cell without editing the
+			// shared JSON (see ThresholdOverride); without it they are only read back here.
 			Monitorables m = RDMSimConnector.network_management.network_properties.m;
+			this.thresholdOverride = ThresholdOverride.apply(m);
 			this.mon1Threshold = m.getThresholdActiveLinks();
 			this.mon2Threshold = m.getThresholdBandwidthConsumption();
 			this.mon3Threshold = m.getThresholdTimeToWrite();
@@ -646,7 +651,8 @@ public class RDMSim_TAAS {
 						+ System.getProperty("user.dir"));
 			}
 			log.info(
-					"NFR thresholds from configuration.json: MON1(active links)>={}, MON2(bandwidth Gbps)<={}, MON3(time to write ms)<={}",
+					"NFR thresholds from {}: MON1(active links)>={}, MON2(bandwidth Gbps)<={}, MON3(time to write ms)<={}",
+					thresholdOverride != null ? "-Dthresholds" : "configuration.json",
 					mon1Threshold, mon2Threshold, mon3Threshold);
 
 			// Wire the experiment parameters read from solver.config into the connector
@@ -756,6 +762,9 @@ public class RDMSim_TAAS {
 							RDMSimConnector.probe.getCurrentTopology().getTopologyName(),
 							RDMSimConnector.monitorables);
 				}
+
+				ThresholdOverride.assertUnchanged(RDMSimConnector.monitorables,
+						mon1Threshold, mon2Threshold, mon3Threshold, RDMSimConnector.timestep);
 
 				outputLogger.appendRow("monitorables.txt", RDMSimConnector.timestep,
 						RDMSimConnector.monitorables.getActiveLinks(),
@@ -989,6 +998,13 @@ public class RDMSim_TAAS {
 			out.printf("threshold_active_links	%.2f%n", mon1Threshold);
 			out.printf("threshold_bandwidth_consumption	%.2f%n", mon2Threshold);
 			out.printf("threshold_time_to_write	%.2f%n", mon3Threshold);
+			// As percentages of capacity (the configuration.json units), and whether they
+			// came from -Dthresholds. The driver labels threshold-ablation rows from these.
+			double[] pct = ThresholdOverride.percentages(mon1Threshold, mon2Threshold, mon3Threshold);
+			out.printf("threshold_active_links_pct	%.4f%n", pct[0]);
+			out.printf("threshold_bandwidth_consumption_pct	%.4f%n", pct[1]);
+			out.printf("threshold_time_to_write_pct	%.4f%n", pct[2]);
+			out.printf("threshold_override	%b%n", thresholdOverride != null);
 			out.println();
 			out.printf("action_MST	%d%n", mstCount);
 			out.printf("action_RT	%d%n", rtCount);
