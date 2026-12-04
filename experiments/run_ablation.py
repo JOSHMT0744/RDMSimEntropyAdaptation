@@ -75,6 +75,59 @@ ALL_SCENARIOS = [0, 1, 2, 3, 4, 5, 6]
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_TEMPLATE = PROJECT_ROOT / "src" / "solver.config"
+RDMSIM_CONFIG = PROJECT_ROOT / "config_log_files" / "configuration.json"
+
+# Domain files, which differ only in their reward table. RDM.POMDP rewards joint NFR
+# satisfaction (DeltaIoT Table I structure); RDM_legacy.POMDP is the earlier table taken
+# from MR-POMDP++, kept so the first ablation results can be reproduced.
+DEFAULT_DOMAIN = "RDM.POMDP"
+LEGACY_DOMAIN = "RDM_legacy.POMDP"
+
+
+def resolve_domain_paths(args: argparse.Namespace) -> None:
+    """Default --output-root/--csv/--manifest by reward, keeping joint and legacy apart."""
+    suffix = "" if "legacy" in args.domain.lower() else "_joint"
+    experiments = PROJECT_ROOT / "experiments"
+    if args.output_root is None:
+        args.output_root = str(experiments / f"cells{suffix}")
+    if args.csv is None:
+        args.csv = str(experiments / f"results{suffix}.csv")
+    if args.manifest is None:
+        args.manifest = str(experiments / f"manifest{suffix}.json")
+
+# The threshold-tightening ablation. A factor f scales every NFR threshold towards
+# "harder to satisfy", in the direction each NFR is optimised:
+#   MON1 active links (MR, maximise, >=)     link_threshold          -> base / f  (raised)
+#   MON2 bandwidth    (MC, minimise, <=)     bandwidth_threshold     -> base * f  (lowered)
+#   MON3 time to write(MP, minimise, <=)     writing_times_threshold -> base * f  (lowered)
+# MP is "Maximisation of Performance" but is measured as write time, which is minimised -
+# so its threshold goes DOWN when tightened, like MC's. f = 1 is the published baseline, and
+# a cell at f = 1 is the ordinary grid cell (same key, same directory, no override passed).
+# The factors used in the paper are 1, 0.95, 0.9, 0.85, 0.825, 0.8; see docs/ABLATION.md.
+THRESHOLD_FACTOR_SET = [1.0, 0.95, 0.9, 0.85, 0.825, 0.8]
+
+
+def base_threshold_percentages() -> tuple[float, float, float]:
+    """(link, bandwidth, writing time) percentages from configuration.json."""
+    with RDMSIM_CONFIG.open(encoding="utf-8") as handle:
+        config = json.load(handle)
+    return (float(config["link_threshold"]), float(config["bandwidth_threshold"]),
+            float(config["writing_times_threshold"]))
+
+
+def threshold_percentages(factor: float) -> tuple[float, float, float]:
+    """NFR thresholds (percent of capacity) for a tightening factor; see THRESHOLD_FACTOR_SET."""
+    link, bandwidth, write = base_threshold_percentages()
+    return (link / factor, bandwidth * factor, write * factor)
+
+
+def factor_tag(factor: float) -> str:
+    """Directory-safe factor label: 0.95 -> tf0_95, 0.825 -> tf0_825."""
+    return "tf" + f"{factor:g}".replace(".", "_")
+
+
+def is_baseline_factor(factor: float | None) -> bool:
+    return factor is None or abs(factor - 1.0) < 1e-12
 
 STATUS_PENDING = "pending"
 STATUS_RUNNING = "running"
@@ -99,6 +152,9 @@ class Cell:
     learning: str | None = None   # None for baseline arms
     lam: float | None = None      # None for baseline arms
     baseline: str | None = None   # None for solver arms
+    # NFR threshold tightening factor (see THRESHOLD_FACTOR_SET). 1.0 = configuration.json's
+    # thresholds; such a cell is keyed and stored exactly as before the factor existed.
+    threshold_factor: float = 1.0
     status: str = STATUS_PENDING
     wallclock_s: float | None = None
     # Horizon the recorded wallclock_s was measured at. Restored from the manifest, which
@@ -110,12 +166,20 @@ class Cell:
     command: list[str] = field(default_factory=list)
 
     @property
+    def factor_prefix(self) -> str:
+        """'' at the baseline thresholds, else e.g. 'tf0_95/'."""
+        return "" if is_baseline_factor(self.threshold_factor) else factor_tag(self.threshold_factor) + "/"
+
+    @property
     def key(self) -> str:
         """Stable identifier, also the manifest key."""
-        return f"s{self.scenario}/{self.arm}/seed{self.seed}"
+        return f"{self.factor_prefix}s{self.scenario}/{self.arm}/seed{self.seed}"
 
     def directory(self, output_root: Path) -> Path:
-        return output_root / f"s{self.scenario}" / self.arm / f"seed{self.seed}"
+        root = output_root
+        if not is_baseline_factor(self.threshold_factor):
+            root = root / factor_tag(self.threshold_factor)
+        return root / f"s{self.scenario}" / self.arm / f"seed{self.seed}"
 
     @property
     def is_baseline(self) -> bool:
@@ -192,6 +256,35 @@ def parse_float_list(spec: str, name: str) -> list[float]:
         if values[-1] < 0:
             raise SystemExit(f"--{name}: lambda must be >= 0; got {values[-1]}")
     return sorted(set(values))
+
+
+def parse_threshold_factors(spec: str) -> list[float]:
+    """Tightening factors: "1", "0.95,0.9", or "all" for THRESHOLD_FACTOR_SET.
+
+    Each factor must leave every threshold a valid RDMSim percentage (0..100]; the link
+    threshold grows as 1/f, so a small f fails here rather than inside every JVM.
+    """
+    if spec.strip().lower() == "all":
+        factors = list(THRESHOLD_FACTOR_SET)
+    else:
+        factors = []
+        for part in spec.split(","):
+            part = part.strip()
+            if not part:
+                continue
+            try:
+                factors.append(float(part))
+            except ValueError:
+                raise SystemExit(f"--threshold-factors: '{part}' is not a number")
+    for factor in factors:
+        if factor <= 0:
+            raise SystemExit(f"--threshold-factors: factor must be > 0; got {factor}")
+        bad = [p for p in threshold_percentages(factor) if not 0.0 <= p <= 100.0]
+        if bad:
+            raise SystemExit(f"--threshold-factors: factor {factor:g} gives thresholds "
+                             f"{threshold_percentages(factor)} outside RDMSim's 0-100%")
+    # Loosest first, so listings read in order of increasing constraint.
+    return sorted(set(factors), reverse=True)
 
 
 def parse_name_list(spec: str, valid: list[str], name: str) -> list[str]:
@@ -423,19 +516,23 @@ def build_cells(args: argparse.Namespace) -> list[Cell]:
     arm_pairs = [p for p in arm_pairs if p not in excluded_arms]
     scenarios = [s for s in scenarios if s not in excluded_scenarios]
 
+    factors = parse_threshold_factors(args.threshold_factors)
+
     cells: list[Cell] = []
-    for scenario in scenarios:
-        for learning, lam in arm_pairs:
-            for seed in seeds:
-                cells.append(Cell(
-                    scenario=scenario, arm=arm_name(learning, lam), seed=seed,
-                    timesteps=args.timesteps, crn=args.crn,
-                    learning=learning, lam=lam))
-        for policy in baselines:
-            for seed in seeds:
-                cells.append(Cell(
-                    scenario=scenario, arm=f"fixed_{policy}", seed=seed,
-                    timesteps=args.timesteps, crn=args.crn, baseline=policy))
+    for factor in factors:
+        for scenario in scenarios:
+            for learning, lam in arm_pairs:
+                for seed in seeds:
+                    cells.append(Cell(
+                        scenario=scenario, arm=arm_name(learning, lam), seed=seed,
+                        timesteps=args.timesteps, crn=args.crn,
+                        learning=learning, lam=lam, threshold_factor=factor))
+            for policy in baselines:
+                for seed in seeds:
+                    cells.append(Cell(
+                        scenario=scenario, arm=f"fixed_{policy}", seed=seed,
+                        timesteps=args.timesteps, crn=args.crn, baseline=policy,
+                        threshold_factor=factor))
 
     return order_cells(cells, args.order, args.seeds)
 
@@ -456,14 +553,16 @@ def order_cells(cells: list[Cell], order: str, seed_spec: str) -> list[Cell]:
         rng.shuffle(shuffled)
         return shuffled
 
-    buckets: dict[int, list[Cell]] = {}
+    # Bucket by (threshold factor, scenario), so an early stop also leaves every threshold
+    # level partially populated.
+    buckets: dict[tuple[float, int], list[Cell]] = {}
     for cell in cells:
-        buckets.setdefault(cell.scenario, []).append(cell)
+        buckets.setdefault((-cell.threshold_factor, cell.scenario), []).append(cell)
     out: list[Cell] = []
     longest = max(len(bucket) for bucket in buckets.values())
     for index in range(longest):
-        for scenario in sorted(buckets):
-            bucket = buckets[scenario]
+        for bucket_key in sorted(buckets):
+            bucket = buckets[bucket_key]
             if index < len(bucket):
                 out.append(bucket[index])
     return out
@@ -590,8 +689,8 @@ def classpath() -> str:
 
 
 def build_command(cell: Cell, config_path: Path, output_dir_relative: str,
-                  heap: str) -> list[str]:
-    return [
+                  heap: str, domain: str = DEFAULT_DOMAIN) -> list[str]:
+    command = [
         JAVA_EXE,
         f"-Xmx{heap}",
         "-cp", classpath(),
@@ -603,8 +702,18 @@ def build_command(cell: Cell, config_path: Path, output_dir_relative: str,
         # charts.html is ~5 MB a run; across the grid that is several GB of plots nobody
         # opens. Cross-cell figures come from results.csv instead.
         "-Dcharts=false",
-        "RDMSim_TAAS",
+        # The domain file carries the reward table (RDM.POMDP joint, RDM_legacy.POMDP the
+        # earlier MR-POMDP++-derived one); everything else in the two files is identical.
+        f"-Ddomain={domain}",
     ]
+    if not is_baseline_factor(cell.threshold_factor):
+        # Per-cell thresholds without touching the shared configuration.json
+        # (remotemirroring.ThresholdOverride). repr() keeps full precision: 35/0.95 must
+        # reach the JVM as 36.84210526315789, not a rounded 36.84.
+        command.append("-Dthresholds=" + ",".join(
+            repr(p) for p in threshold_percentages(cell.threshold_factor)))
+    command.append("RDMSim_TAAS")
+    return command
 
 
 def start_rss_sampler(process: subprocess.Popen, cell: Cell,
@@ -671,7 +780,7 @@ def launch(cell: Cell, args: argparse.Namespace, template_text: str) -> subproce
     if stale_summary.exists():
         stale_summary.unlink()
 
-    cell.command = build_command(cell, config_path, relative, args.heap)
+    cell.command = build_command(cell, config_path, relative, args.heap, args.domain)
     log_path = cell_dir / "run.log"
     log_handle = log_path.open("w", encoding="utf-8", errors="replace")
     process = subprocess.Popen(cell.command, cwd=PROJECT_ROOT, stdout=log_handle,
@@ -893,7 +1002,9 @@ def manifest_entry(cell: Cell) -> dict:
 
 CSV_COLUMNS = [
     "scenario", "learning", "lambda", "baseline", "seed", "timesteps", "crn",
+    "reward", "threshold_factor", "thr_links", "thr_bw", "thr_ttw",
     "MON1_rate", "MON2_rate", "MON3_rate", "joint_rate",
+    "MON1_avg_met", "MON2_avg_met", "MON3_avg_met", "joint_avg_met",
     "MON1_belief", "MON2_belief", "MON3_belief",
     "rt_share", "mean_links", "mean_bw", "mean_ttw",
     "mean_abs_qgap", "mean_gamma", "state_change_rate",
@@ -983,7 +1094,10 @@ def cell_from_manifest(key: str, entry: dict) -> Cell | None:
             scenario=int(entry["scenario"]), arm=entry["arm"], seed=int(entry["seed"]),
             timesteps=int(entry.get("timesteps", 0)), crn=bool(entry.get("crn", True)),
             learning=entry.get("learning"), lam=entry.get("lam"),
-            baseline=entry.get("baseline"), status=entry.get("status", STATUS_PENDING),
+            baseline=entry.get("baseline"),
+            # Entries written before the threshold ablation have no factor: they ran at 1.
+            threshold_factor=float(entry.get("threshold_factor") or 1.0),
+            status=entry.get("status", STATUS_PENDING),
             wallclock_s=entry.get("wallclock_s"),
             measured_timesteps=entry.get("timesteps"),
             peak_rss_mb=entry.get("peak_rss_mb"))
@@ -1010,11 +1124,18 @@ def aggregate(cells: list[Cell], args: argparse.Namespace,
         merged[cell.key] = cell
 
     rows: list[dict] = []
-    for cell in sorted(merged.values(), key=lambda c: (c.scenario, arm_sort_key(c.arm), c.seed)):
+    for cell in sorted(merged.values(),
+                       key=lambda c: (-c.threshold_factor, c.scenario, arm_sort_key(c.arm), c.seed)):
         directory = cell.directory(Path(args.output_root))
         summary = read_summary(directory / "runSummary.txt")
         if not summary:
             continue
+        check_recorded_thresholds(cell, summary)
+        reward = reward_label(summary)
+        if reward != reward_label({"domain": args.domain}):
+            print(f"warning: {cell.key} ran with the {reward} reward but this aggregation is "
+                  f"for {args.domain}; check --output-root", file=sys.stderr)
+        avg_met = average_met(summary)
         rows.append({
             "scenario": summary.get("scenario", cell.scenario),
             "learning": cell.learning or "",
@@ -1023,10 +1144,19 @@ def aggregate(cells: list[Cell], args: argparse.Namespace,
             "seed": summary.get("runSeed", cell.seed),
             "timesteps": summary.get("timesteps", cell.timesteps),
             "crn": summary.get("crn", str(cell.crn).lower()),
+            "reward": reward,
+            "threshold_factor": f"{cell.threshold_factor:g}",
+            "thr_links": summary.get("threshold_active_links", ""),
+            "thr_bw": summary.get("threshold_bandwidth_consumption", ""),
+            "thr_ttw": summary.get("threshold_time_to_write", ""),
             "MON1_rate": summary.get("MON1_satisfaction_rate", ""),
             "MON2_rate": summary.get("MON2_satisfaction_rate", ""),
             "MON3_rate": summary.get("MON3_satisfaction_rate", ""),
             "joint_rate": fmt(joint_rate(directory)),
+            "MON1_avg_met": avg_met[0],
+            "MON2_avg_met": avg_met[1],
+            "MON3_avg_met": avg_met[2],
+            "joint_avg_met": avg_met[3],
             "MON1_belief": summary.get("MON1_mean_belief_prob", ""),
             "MON2_belief": summary.get("MON2_mean_belief_prob", ""),
             "MON3_belief": summary.get("MON3_mean_belief_prob", ""),
@@ -1052,8 +1182,65 @@ def aggregate(cells: list[Cell], args: argparse.Namespace,
     return len(rows)
 
 
+def reward_label(summary: dict[str, str]) -> str:
+    """'joint' or 'legacy': which reward table a cell planned with.
+
+    Summaries written before the joint reward have no domain line, and they all ran with
+    the legacy table.
+    """
+    domain = summary.get("domain", LEGACY_DOMAIN)
+    return "legacy" if "legacy" in domain.lower() else "joint"
+
+
+def average_met(summary: dict[str, str]) -> tuple[str, str, str, str]:
+    """Whether each NFR, and all three together, are met by the run's time average.
+
+    This is the whole-run criterion the analysis judges on: MON1's mean active links
+    must reach its threshold, MON2's mean bandwidth and MON3's mean time to write must stay
+    within theirs. It plays no part in the agent's state or reward, which stay per-step.
+    Returns "1"/"0" strings, or "" when the summary lacks a mean or a threshold.
+    """
+    pairs = (("mean_active_links", "threshold_active_links", ">="),
+             ("mean_bandwidth_consumption", "threshold_bandwidth_consumption", "<="),
+             ("mean_time_to_write", "threshold_time_to_write", "<="))
+    met: list[bool | None] = []
+    for mean_key, threshold_key, op in pairs:
+        try:
+            mean = float(summary[mean_key])
+            threshold = float(summary[threshold_key])
+        except (KeyError, ValueError):
+            met.append(None)
+            continue
+        met.append(mean >= threshold if op == ">=" else mean <= threshold)
+    flags = ["" if m is None else str(int(m)) for m in met]
+    joint = "" if any(m is None for m in met) else str(int(all(met)))
+    return flags[0], flags[1], flags[2], joint
+
+
 def fmt(value: float | None) -> str:
     return "" if value is None else f"{value:.6g}"
+
+
+def check_recorded_thresholds(cell: Cell, summary: dict[str, str]) -> None:
+    """Warn if a cell's recorded thresholds are not the ones its factor implies.
+
+    The cell's directory says which factor it belongs to; runSummary.txt says what the JVM
+    actually scored against. A mismatch means the override did not take effect (or
+    configuration.json was edited after the run), and the row would be mislabelled.
+    """
+    expected = threshold_percentages(cell.threshold_factor)
+    keys = ("threshold_active_links_pct", "threshold_bandwidth_consumption_pct",
+            "threshold_time_to_write_pct")
+    for key, want in zip(keys, expected):
+        got = summary.get(key)
+        if got is None:
+            continue  # summaries written before the threshold ablation lack these
+        try:
+            if abs(float(got) - want) > 1e-3:
+                print(f"warning: {cell.key} recorded {key}={got} but factor "
+                      f"{cell.threshold_factor:g} implies {want:.4f}", file=sys.stderr)
+        except ValueError:
+            pass
 
 
 # ---------------------------------------------------------------------------
@@ -1191,6 +1378,12 @@ See docs/ABLATION.md for the full guide.""")
                            help="subtract arms or scenarios, e.g. 'static:20,scenario=0'")
     selection.add_argument("--seeds", default=",".join(str(s) for s in DEFAULT_SEEDS),
                            help="seeds: 222-226 or 222,223 (default: 222-226)")
+    selection.add_argument("--threshold-factors", default="1",
+                           help="NFR threshold tightening factors: 1 (default, the published "
+                                "thresholds), a list like 0.95,0.9, or all for "
+                                f"{','.join(f'{f:g}' for f in THRESHOLD_FACTOR_SET)}. "
+                                "Links threshold is divided by f, bandwidth and write-time "
+                                "thresholds multiplied by f")
     selection.add_argument("--timesteps", type=int, default=1000,
                            help="horizon per run (default: 1000)")
     crn_group = selection.add_mutually_exclusive_group()
@@ -1235,12 +1428,20 @@ See docs/ABLATION.md for the full guide.""")
                              help="run order; interleaved rotates across scenarios (default)")
     bookkeeping.add_argument("--keep-logs", choices=("all", "summary", "none"), default="all",
                              help="per-step logs to retain per cell (default: all)")
-    bookkeeping.add_argument("--output-root", default=str(PROJECT_ROOT / "experiments" / "cells"),
-                             help="where cell directories live")
-    bookkeeping.add_argument("--csv", default=str(PROJECT_ROOT / "experiments" / "results.csv"),
-                             help="aggregated results CSV")
-    bookkeeping.add_argument("--manifest", default=str(PROJECT_ROOT / "experiments" / "manifest.json"),
-                             help="per-cell status manifest")
+    bookkeeping.add_argument("--domain", default=DEFAULT_DOMAIN,
+                             help="domain file, which fixes the reward table: RDM.POMDP (joint "
+                                  "satisfaction, default) or RDM_legacy.POMDP (the earlier table)")
+    # The three paths below default by --domain (see resolve_domain_paths), so joint and
+    # legacy cells can never share a directory, manifest or CSV.
+    bookkeeping.add_argument("--output-root", default=None,
+                             help="where cell directories live (default: experiments/cells_joint "
+                                  "for the joint reward, experiments/cells for legacy)")
+    bookkeeping.add_argument("--csv", default=None,
+                             help="aggregated results CSV (default: experiments/results_joint.csv "
+                                  "or experiments/results.csv)")
+    bookkeeping.add_argument("--manifest", default=None,
+                             help="per-cell status manifest (default: experiments/manifest_joint.json "
+                                  "or experiments/manifest.json)")
     bookkeeping.add_argument("--java", default=None,
                              help="path to the java executable (default: the real JVM behind "
                                   "'java' on PATH, resolved via java.home)")
@@ -1300,6 +1501,9 @@ def prune_logs(cells: list[Cell], args: argparse.Namespace) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    resolve_domain_paths(args)
+    if not (PROJECT_ROOT / "domains" / args.domain).exists():
+        raise SystemExit(f"domain file not found: domains/{args.domain}")
 
     if args.jobs < 1:
         raise SystemExit("--jobs must be >= 1")

@@ -72,3 +72,8 @@ experiments/manifest.json
 experiments/results.csv
 experiments/analysis/
 experiments/_smoke/
+# Same outputs for the joint-satisfaction reward (run_ablation.py --domain RDM.POMDP)
+experiments/cells_joint/
+experiments/manifest_joint.json
+experiments/results_joint.csv
+experiments/analysis_joint/
