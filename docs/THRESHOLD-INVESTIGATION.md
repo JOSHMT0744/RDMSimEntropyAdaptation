@@ -467,3 +467,145 @@ Every verdict below uses the run's time average (mean over all timesteps) agains
 - **λ barely matters.**
   - The learning arms beat static by +33 to +39 links at λ ∈ {0, 2}. The gap is significant at every f, and it widens slightly as f tightens.
   - At λ=10 the gap is only +13 to +15, because exploration noise pushes static's own RT share to 0.22.
+
+## 8. Review: SMiLe-MIP vs SMiLe-CC under tightened thresholds
+
+Question: under the joint reward, SMiLe-CC's bandwidth average is lower than SMiLe-MIP's at every f ≤ 0.95. Does that mean MIP is not superior on tightened thresholds, and is it a product of the parameter setup?
+
+Method:
+- Per-step logs of every threshold-study cell (`state_transitions.txt`, `gamma.txt`, `surprise*.txt`, S0, 5 seeds, λ ∈ {0, 2}).
+- Differences are CRN-paired by seed, with 95% t-intervals.
+- Reward per step is R(s_t, a_t) from the joint table: the quantity the agents optimise.
+
+### 8.1 What the agents are asked to do does not change with f
+
+Exact value iteration on the true per-action state distributions (γ = 0.9) gives the same optimal policy at every f: **RT only when links alone fail (state index 2), MST otherwise.**
+- In that state, Q(RT) − Q(MST) is +36.5 to +40.9.
+- In every other state it is between −9 and −64.
+
+Tightening changes only how often each state occurs. It does not change the decision rule. That rule's RT share (about 0.35) already overshoots the bandwidth-feasible maximum at f ≤ 0.9 (§7.2). So at f ≤ 0.9, an arm that follows its reward **less** faithfully can get a lower bandwidth average.
+
+### 8.2 MIP follows the reward better than CC; CC's lower bandwidth comes from missed corrections
+
+Paired MIP − CC, λ = 0 (λ = 2 is the same in sign and size). A `*` means the 95% interval excludes 0.
+
+| f | Reward / step | RT share | P(RT \| links failed) | P(RT \| other) | Links | Bandwidth (Gbps) |
+|---|---|---|---|---|---|---|
+| 1 | +0.05 | 0.000 | 0.000 | +0.001 | +0.0 | −0.2 |
+| 0.95 | +0.17 | +0.007* | +0.020* | +0.007* | +0.8* | +24* |
+| 0.9 | +0.20 (λ=2: +0.37*) | +0.011* | +0.027* | +0.010* | +1.3* | +31* |
+| 0.85 | +0.33 (λ=2: +0.48*) | +0.013* | +0.032* | +0.014* | +1.6* | +43* |
+| 0.825 | +0.30* | +0.011* | +0.029* | +0.014* | +1.5* | +39* |
+| 0.8 | +0.33 (λ=2: +0.35*) | +0.016* | +0.038* | +0.017* | +1.6* | +42* |
+
+At f = 0.8 the comparison against the optimal rule over 5,000 steps is:
+
+| Arm | Misses (links failed, played MST) | False RT (other states) | Total errors |
+|---|---|---|---|
+| Bayes | 0% of 1795 | about 160, mostly in rare states 0, 1, 3, 6 | about 3.2% of steps |
+| MIP | 2% | about 60 | about 1.9% |
+| CC | 6% | about 9 | about 2.5% |
+
+- **MIP makes the fewest policy errors and earns the most reward.** Its reward is never below CC's, and is significantly above it at λ = 2 for f ≤ 0.9. Versus Bayes the reward difference is not significant at any f.
+- **CC's bandwidth advantage comes from missing links failures.** CC detects a links failure 2–4 percentage points less often, so it plays RT less. That helps bandwidth only because the reward's own optimum overshoots the bandwidth band.
+- **The effect is small.** 1–1.6 links, 24–43 Gbps, 0.7–1.6 percentage points of RT share. It never changes a verdict: MIP and CC both meet all three NFRs in 5/5 runs at f ≥ 0.95 and in 0/5 at f ≤ 0.9.
+
+So "CC beats MIP on reduced thresholds" holds only on bandwidth, and only because CC executes the reward less faithfully. On the agents' objective, MIP ≥ CC.
+
+### 8.2a Why more reward cannot mean more NFR passes in this study
+
+If the reward's optimum met the NFRs, the arm that follows it best would pass most. Under tightening it does not:
+- The optimal rule's RT share is about q/(1 + q), where q = P(links fail | MST). q rises as the links threshold rises, so the rule plays RT more often as f falls.
+- The RT shares that meet all three averages (`truth.feasible_band`) shrink from the top, because the bandwidth threshold falls.
+
+λ = 2, 5 seeds:
+
+| f | Feasible RT share | Bayes RT share | MIP RT share | CC RT share | Runs meeting all 3 NFRs (Bayes / MIP / CC) |
+|---|---|---|---|---|---|
+| 1 | 0.060–0.448 | 0.341 | 0.339 | 0.339 | 5 / 5 / 5 |
+| 0.95 | 0.115–**0.376** | **0.369** | 0.352 | 0.346 | **3** / 5 / 5 |
+| 0.9 | 0.176–**0.304** | 0.381 | 0.363 | 0.351 | 0 / 0 / 0 |
+| 0.875 | 0.209–0.269 | — | — | — | not run |
+| ≤ 0.85 | none | 0.386–0.391 | 0.372–0.376 | 0.358–0.363 | 0 / 0 / 0 |
+
+Reading the table:
+- Reward per step at λ = 2 ranks MIP ≥ Bayes ≥ CC at f ≤ 0.9. CC is the lowest at every f ≤ 0.95.
+- From f = 0.95 down, following the reward more faithfully pushes the RT share further above the band, so it makes bandwidth worse.
+- At f = 0.95 the optimum sits on the band's edge. Bayes follows it most closely and is the only learner to fail (2/5 runs, on bandwidth).
+- At f = 0.9 every learner overshoots. CC is closest to passing only because it misses corrections.
+- At f = 1 every learner passes, and at f ≤ 0.85 no policy can. So no level in the study can turn better reward-following into more passes.
+
+This is a property of the reward, not of the learners. With per-step states, R(s, a) can say "repair links now" but not "keep average bandwidth under budget". A table whose optimum lands inside 0.18–0.30 at f = 0.9 would have to play RT only some of the time after a links failure, and a per-step reward optimum does not do that. In this setting:
+- NFR pass rates measure the reward table.
+- Reward per step (or regret against the exact optimum) measures the learner.
+
+### 8.3 Why: the forgetting rate, set by p_c and each signal's scale
+
+SMiLe sets γ = m·S/(1 + m·S), with m = p_c/(1 − p_c) = 1 at p_c = 0.5. Each update mixes the counts towards the flat prior by γ. The three signals have unrelated scales, so one shared p_c gives each method a very different forgetting rate.
+
+| Arm | γ p10 / median / p90 (steps 10+) | Mean γ | Steady-state model |
+|---|---|---|---|
+| Bayes | 0 | 0 | all observations |
+| SMiLe-MIP | 0.006–0.009 / 0.045–0.052 / 0.18–0.26 | 0.08–0.10 | about 10–20 effective observations |
+| SMiLe-CC | 0.20 / 0.33 / 0.63 | 0.38 (25–30% of steps above 0.5, no decay over the run) | about 2–3 effective observations on top of the flat prior: nearly uniform |
+| SMiLe-BF (main grid only, before the 8.4 fix) | 0.50 / 0.50 / 0.55 | 0.51 | see 8.4 |
+
+S0 is stationary. The only "change" is the mismatch between the prior and the truth at t = 0, and Bayes also corrects that early. So in this study any forgetting is pure estimation noise, and the arms rank by forgetting exactly as they rank by model quality:
+
+| Arm | Belief on true state (f = 1 / 0.9 / 0.8) | Belief on "links failed" when it has (f = 1 / 0.9 / 0.8) |
+|---|---|---|
+| Bayes | 0.67 / 0.71 / 0.80 | 0.93 / 0.90 / 0.92 |
+| MIP | 0.66 / 0.70 / 0.78 | 0.89 / 0.84 / 0.86 |
+| CC | 0.64 / 0.67 / 0.74 | 0.84 / 0.78 / 0.80 |
+| static | 0.27 / 0.17 / 0.10 | 0.13 / 0.13 / 0.13 |
+
+The mechanism that links forgetting to RT share:
+- The observation bins are fixed thirds of capacity (links 100 | 200, bandwidth 3000 | 6000, time to write 2000 | 4000) and ignore the NFR thresholds.
+- The links threshold (105 → 131) sits inside the 100–200 bin. So the observation cannot say whether MON1 is met, and the belief leans on the predicted next-state distribution.
+- Under MST, P(links failed) is 0.54–0.61. A sharp model (Bayes) puts ambiguous observations there and plays RT: no misses, but false RT in rare states. A flat model (CC) does the opposite. MIP sits between.
+- Tightening widens the ambiguous part of the bin, which is why the MIP–CC gap grows as f falls.
+
+**So yes, the MIP–CC ordering is largely a consequence of p_c = 0.5 applied to signals on different scales.** The comparison measures "less vs more forgetting" rather than "which surprise signal". It is plausible that the ordering moves if p_c is set per measure.
+
+### 8.4 Implementation points that affect the comparison
+
+1. **BF had a floor at γ = p_c. Fixed; SMiLe-BF cells must be rerun.**
+   - `bayesFactorSurprise` already returns log S = log max(eps, P_flat) − log max(eps, P_curr), which is finite.
+   - `RDMSimConnector.updateTransitionBelief` then clamped that log: `logSurpriseBF = max(eps, log S)`. That forced S_BF ≥ 1 and γ_BF ≥ m/(1+m) = 0.5.
+   - In the usual case the current model predicts better than the flat prior, so log S < 0, and that whole range was lost.
+   - In the joint-reward S0 cells:
+     - γ_BF has median exactly 0.5000 and minimum 0.5.
+     - 72% of steps sit at the floor.
+     - The logged `surpriseBF.txt` sits at exp(1e-6) on 72–77% of steps.
+   - SMiLe-BF was in effect a constant-forgetting learner. The clamp is now removed: γ uses the log Bayes factor as returned. CC was already correct, because it clamps S before the log: `log(max(eps, S))`.
+   - Smoke check after the fix (S0, f = 1, λ = 2, seed 222, 300 steps, steps 10+):
+     - S_BF falls below 1 on 75% of steps, with median 0.63.
+     - γ_BF has median 0.39, minimum 0.24 and mean 0.41.
+     - It reaches 0.5 or more on 25% of steps.
+     - So γ_BF now varies, but at p_c = 0.5 it is still about as high as CC's (§8.3). Per-measure calibration of p_c (8.5) applies to BF too.
+   - Effects:
+     - Every SMiLe-BF result run before this fix is invalid, in both `cells/` and `cells_joint/`.
+     - The fix does not change this study, which ran only MIP and CC.
+     - `surpriseBF.txt` is also written by the other arms, but only as a log there. Their γ and their results do not change.
+2. **MIP's confidence bounds are unused.** `calculateAndStoreMIP` computes the Theorem 1 interval and logs it to `MIPBounds.txt`, but γ uses the raw |MI_t − MI_{t−lookback}|. Ordinary shrinkage of MI as counts grow therefore registers as surprise. If MIP is meant to react only to changes outside the expected band, γ should use the distance outside it.
+3. **CC is dominated by its scale.** CC is a KL divergence between Dirichlets: about 125–145 at the first steps, median 0.5 later. With m = 1 the first updates reset the model almost fully, and then γ stays around 0.33.
+4. **Thresholds and observations are misaligned.** Because the bins ignore the thresholds, tightening also degrades observability. The study varies "tighter NFRs" and "less informative observations for the NFR boundary" together. This also explains part of static's collapse: its frozen observation model is calibrated to 35/40/45.
+
+### 8.5 What the threshold study can and cannot claim
+
+Supported:
+- Learning beats the frozen model by a wide margin at every f: about 18–23 reward per step, and +33 to +39 links.
+- Bayes, MIP and CC are equivalent on the pass/fail criterion at every f.
+- MIP tracks the reward-optimal policy most closely among the SMiLe variants.
+
+Not supported:
+- "MIP is superior under tightened thresholds", and its reverse.
+- The design cannot test surprise-based adaptation: S0 is stationary and the reward-optimal policy is the same at every f, so there is no change to adapt to.
+- Any learner ranking on NFR pass rates at f ≤ 0.95. There, the reward's optimum lies at or beyond the bandwidth edge of the feasible band (8.2a). A better learner of this reward passes less, not more.
+
+A fair test of the surprise signals needs five things:
+1. A mid-run change: a scenario switch, or thresholds changed during the run.
+2. p_c calibrated per measure. Either equalise the stationary mean γ, or sweep p_c and report each measure at its best.
+3. A decision on whether MIP should use its bounds. The BF floor is fixed (8.4), so SMiLe-BF can now join the comparison once its cells are rerun.
+4. Observation bins tied to the thresholds in force, so tightening does not also blur the observations.
+5. NFR comparisons only at threshold levels where the reward's optimal policy lies inside the feasible band (f ≈ 1 for S0). Below that, compare learners on reward or regret.
