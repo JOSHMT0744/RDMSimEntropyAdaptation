@@ -328,7 +328,9 @@ public class RDMSimConnector {
 
 		double surpriseCC = confidenceCorrectedSurprise(p.transitionBeliefCurr, transitionBeliefResetTemp, action, nextstate);
 		double logSurpriseCC = Math.log(Math.max(this.eps, surpriseCC));
-		double logSurpriseBF = Math.max(this.eps, bayesFactorSurprise(p.transitionBeliefCurr, p.transitionBeliefReset, action, nextstate));
+		// bayesFactorSurprise already returns log S with both probabilities floored at eps, so it
+		// is finite; clamping the log itself would force S >= 1 and pin gamma_BF at >= 0.5.
+		double logSurpriseBF = bayesFactorSurprise(p.transitionBeliefCurr, p.transitionBeliefReset, action, nextstate);
 		MIPResult misResult = calculateAndStoreMIP(p.transitionBeliefCurr, transitionBeliefCurrTemp, action, nextstate, RDMSimConnector.timestep);
 		double currentMIP = misResult.mis;
 
