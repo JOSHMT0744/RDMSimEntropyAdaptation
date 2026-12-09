@@ -609,3 +609,223 @@ A fair test of the surprise signals needs five things:
 3. A decision on whether MIP should use its bounds. The BF floor is fixed (8.4), so SMiLe-BF can now join the comparison once its cells are rerun.
 4. Observation bins tied to the thresholds in force, so tightening does not also blur the observations.
 5. NFR comparisons only at threshold levels where the reward's optimal policy lies inside the feasible band (f ≈ 1 for S0). Below that, compare learners on reward or regret.
+
+## 9. Why DeltaIoT's tightening result does not transfer, and where MIP's reward edge comes from
+
+Two questions:
+- DeltaIoT showed MIS gaining under tightened NFRs (Table VI, level 17/0.17). Why does RDMSim not show the same asymmetric benefit?
+- MIP earns at least as much reward as the other learners here. Why?
+
+Analysis scripts are kept outside the repo: `reward_decomp.py`, `advantage_decomp.py` and `pc_sweep.py` (§9.6). Both read `state_transitions.txt`, `qvalues.txt` and `gamma.txt` from `experiments/cells_joint`.
+
+### 9.1 What produced the DeltaIoT result
+
+Source: `L4Project/output_dir/results/abl4_nfr`, seeds 222–224, 500 steps. Further seeds were run outside this archive. In those, MIS repeatedly beat the other measures at 17/0.17.
+
+**Each DeltaIoT run ends in one of two regimes:**
+- low: MEC 16–17.7 with RPL 12–15%;
+- high: MEC 24–25 with RPL 7–8%.
+
+Only one run falls between them (BF, 20.3). A level's mean is therefore set by how many of its seeds land in the high regime:
+
+| Runs ending with MEC > 20 | 20/0.2 | 17/0.17 | 16.5/0.165 | 16/0.16 | 15/0.15 | Total |
+|---|---|---|---|---|---|---|
+| MIS | 1 | **0** | **0** | 1 | 1 | 3/15 |
+| no_surprise | 1 | 1 | 1 | 1 | 1 | 5/15 |
+| CC | 1 | 1 | 2 | 1 | 1 | 6/15 |
+| BF | 2 | 1 | 3 | 1 | 1 | 8/15 |
+
+**The regime is decided at t = 2–3 and then held for all 500 steps.**
+- On seed 223 at 17/0.17, MIS's MEC runs 31 → 28 → **16.9** and then stays at about 16.5. CC's runs 33 → 28 → **23.0** and then stays at about 25.
+- Link power settles within the first 50 steps.
+- CC switches its action mix entirely after step 300, and its MEC does not move.
+
+**Tightening matters because the threshold sits inside the start-up transient.**
+- At t = 3–5, MEC is about 19–20.
+- At threshold 20 that state counts as satisfied, so nothing triggers a correction.
+- At 17 it counts as violated, so a controller that reacts makes a correction.
+- DeltaIoT's power changes persist, so that early correction holds the run in the low regime.
+
+This is why MIS gains nothing at the baseline thresholds (mean MEC 19.2 vs 18.9 for no_surprise) and a lot at 17. The asymmetric benefit is **early basin selection in a system whose state persists**: MIS reliably takes the early correction.
+
+Two caveats from the archived seeds alone:
+- At 16.5 the MIS mean (16.63) exceeds its own threshold.
+- On seed 223 at 16 and 15, MIS also lands in the high regime.
+
+### 9.2 Why RDMSim cannot produce it
+
+Every ingredient of that mechanism is missing in RDMSim.
+
+1. **No persistence, so no regimes.**
+   - Every step's monitorables are drawn fresh, so P(s′|s,a) = P(s′|a) (§2.1). An early decision cannot fix a run in place.
+   - Every run's time average converges to the mixture set by its RT share.
+   - Across seeds the spread is about 1–2 links, not DeltaIoT's 8-unit split in MEC.
+2. **The optimal rule never changes.** Exact value iteration gives the same rule, RT iff state index 2, for every scenario S0–S6 at both f = 1 and f = 0.9.
+   - The rule depends only on c = γ(E[V|MST] − E[V|RT]), MST's future advantage. c ranges from 9.7 to 16.8.
+   - The rule would flip only if c crossed 0 or 50.
+   - So neither tightening the thresholds nor switching scenario mid-run changes what the agent should do.
+3. **The learned model enters only through state estimation.**
+   - The decision reacts to the current state. The learned dynamics serve only as the prior that interprets ambiguous observations, for example links in the 100–200 bin (§2.4).
+   - The model therefore has little leverage on outcomes.
+
+### 9.3 Where MIP's reward edge comes from
+
+Each decision is scored against the full-observability optimum. Regret per step is Q\*(s, a\*) − Q\*(s, a) = |D[s] − c| when the action is wrong, with D = R(·, RT) − R(·, MST). Belief and true state are aligned as logged: the belief on row t−1 drives the decision on row t. λ = 0, 5 seeds:
+
+| f | Arm | Reward / step | Regret / step | from missed links failures | from unneeded RT |
+|---|---|---|---|---|---|
+| 0.9 | Bayes | 60.39 | 1.19 | 0.55 | 0.64 |
+| 0.9 | MIP | **60.49** | **1.08** | 0.93 | 0.15 |
+| 0.9 | CC | 60.29 | 1.37 | 1.35 | 0.02 |
+| 0.8 | Bayes | 53.42 | 0.72 | 0.01 | 0.71 |
+| 0.8 | MIP | **53.73** | **0.50** | 0.28 | 0.22 |
+| 0.8 | CC | 53.40 | 0.91 | 0.88 | 0.03 |
+
+At f = 1 all three are equal, with regret 0.72–0.76.
+
+Paired 95% intervals:
+- **MIP − CC:** regret is lower at f ≤ 0.9 for both λ. For example, f = 0.8, λ = 2 gives −0.47 [−0.71, −0.22]. Reward is higher at λ = 2: +0.37 at f = 0.9 and +0.35 at f = 0.8.
+- **MIP − Bayes:** never significant. The closest case is f = 0.8, λ = 0: regret −0.22 [−0.46, +0.02], reward +0.31 [−0.16, +0.77].
+
+The chain from surprise signal to reward:
+
+1. **False alarms under stationarity.** γ stays flat over the whole run at f = 0.8:
+   - CC: median 0.33, with 90% of steps above 0.2.
+   - MIP: median 0.05–0.08, with 17–25% of steps above 0.2.
+
+   The difference is structural.
+   - CC measures the distance of the current model from the flat prior. That distance is large whenever the model has learned anything, so CC reads learning as surprise.
+   - MIP measures the change in information gain over the lookback window. That change stays small on a stationary stream.
+
+   MIP does not decay to zero either: its own forgetting keeps the effective sample at about 10–20 observations, so the information gain per update never vanishes.
+2. **More forgetting makes the prediction flatter, and the belief under-confident.**
+   - When links have really failed, the mean belief that they have is 0.915 for Bayes, 0.858 for MIP and 0.800 for CC (f = 0.8).
+   - Expected calibration error of P(links failed): Bayes 0.016–0.018, MIP 0.043, CC 0.072–0.078. Bayes is calibrated.
+   - In MIP's 0.2–0.4 belief bin, links have failed 48–49% of the time. In CC's, 90–99%.
+3. **The planner partly offsets this.**
+   - A flatter model makes MST and RT look more alike, so the planner plays RT at a lower belief. The planner's implied c, fitted from `qvalues.txt`, is lower for flatter models: at f = 0.8, Bayes 5.4, MIP 5.0, CC 4.1.
+   - For MIP the offset almost cancels its under-confidence. For CC it does not, so CC's regret is almost entirely missed corrections.
+4. **Against Bayes, a tie is the ceiling.**
+   - The world is stationary, Bayes's model converges to the truth (prior strength 1, true state labels), and its observation counts are not forgotten. So Bayes's belief is the exact posterior, and no policy on the same observations beats it in expectation.
+   - The regret measure above uses full-observability values. That slightly penalises Bayes's extra RT: its lower planner c may be correct for the POMDP. Realised reward is the unbiased judge, and on it MIP and Bayes tie.
+   - §9.6 qualifies this: across the p_c sweep, the best point on the regret curve is a forgetting level near γ ≈ 0.1, not γ = 0. On reward the advantage over Bayes is not significant.
+
+Planner Q-values are not compared across arms: each arm computes them under its own learned model. They are only used here to read each arm's implied RT threshold. At near-certain beliefs, Bayes's Q-values sit 20–25 below the exact full-observability optimum, as partial observability should cost, and its action gap is right (38 vs 36.5).
+
+### 9.4 How to state the result
+
+- **RDMSim (stationary):** MIP costs almost nothing when nothing changes. It matches Bayes, the optimum for a stationary world. CC pays a steady cost from false alarms: 0.3–0.5 more regret per step than MIP at f ≤ 0.9.
+- **DeltaIoT:** MIS gains when an early correction has lasting effects.
+
+Together the claim is that MIP adapts when it matters and costs almost nothing when it does not. This is stronger and more defensible than "MIP wins on NFRs everywhere".
+
+The caveat: every MIP-vs-CC comparison above uses p_c = 0.5 for both. If a lower p_c removed CC's false alarms, the gap might close. §9.5 tests that.
+
+**Update after the sweep (§9.6):** at matched forgetting the gap does close, and CC and MIP lie on one regret curve. MIP's RDMSim advantage is that its signal goes quiet under stationarity at the default p_c, a level CC reaches only with p_c cut by an order of magnitude. It is not better timing. The "adapts when it matters" half still rests on DeltaIoT alone.
+
+### 9.5 p_c sweep
+
+**Question:** at a matched forgetting rate, does MIP still beat CC? If not, MIP's edge is only that p_c = 0.5 happens to give it less forgetting.
+
+**Design:**
+- S0, f ∈ {0.9, 0.8} (where the arms separate), λ = 0, 5 seeds (222–226).
+- SMiLe-CC and SMiLe-MIP at p_c ∈ {0.05, 0.1, 0.25, 0.5, 0.75}.
+- The p_c = 0.5 cells and the Bayes anchor (γ = 0) already exist.
+- 80 new cells, about 1.4 h at `--jobs 4`.
+
+At the observed median surprise (CC about 0.5, MIP about 0.05), m = p_c/(1 − p_c) gives these median γ values:
+
+| p_c | 0.05 | 0.1 | 0.25 | 0.5 | 0.75 |
+|---|---|---|---|---|---|
+| CC median γ | 0.026 | 0.053 | 0.14 | 0.33 | 0.60 |
+| MIP median γ | 0.003 | 0.006 | 0.017 | 0.05 | 0.14 |
+
+So CC at p_c ≈ 0.1 forgets about as much as MIP at 0.5, and the two ranges overlap from 0.05 to 0.14.
+
+**Analysis:** plot regret, reward and P(RT | links failed) against each cell's realised mean γ (CSV `mean_gamma`), one curve per measure, with Bayes at γ = 0.
+- **One shared curve:** forgetting *level* explains the ordering. MIP's advantage then reduces to its quieter signal at a shared p_c.
+- **MIP below CC at equal mean γ:** MIP's *timing* of forgetting is also better, a property of the signal itself.
+
+In a stationary world both curves should approach Bayes as p_c → 0. (§9.6: true for MIP. Feedback keeps CC from getting there.)
+
+**Run:**
+
+```
+python experiments/run_ablation.py --scenarios 0 --learning smile-CC,smile-MIP,bayes --lambdas 0 \
+    --baselines none --threshold-factors 0.9,0.8 --p-c 0.05,0.1,0.25,0.5,0.75 --jobs 4
+```
+
+**Mechanics:**
+- `--p-c` crosses only the `smile-*` arms, so Bayes runs once.
+- Cells at a non-default p_c go under `cells_joint/tfX_Y/pcX_Y/`.
+- The CSV gains a `p_c` column, and the driver warns if a cell's `runSummary.txt` records another p_c.
+- `analyse.load_rows` keeps only p_c = 0.5 by default, so the sweep does not leak into the main figures or the threshold study. Pass `p_c=None` to read it.
+
+### 9.6 p_c sweep results
+
+All 80 cells ran, and every `runSummary.txt` records the p_c it was given. The analysis script, `pc_sweep.py`, is kept outside the repo like the others. It scores each cell as §9.3 does: true-advantage regret, realised reward, and the rate of RT when links have failed (hit) and when they have not (false RT). Each cell's γ is the mean of its `gamma.txt`. All runs are S0, λ = 0, 5 seeds, sorted by realised mean γ:
+
+| f = 0.8 | p_c | Mean γ | Regret / step | Reward / step | Hit | False RT |
+|---|---|---|---|---|---|---|
+| Bayes | – | 0 | 0.72 | 53.42 | 0.999 | 0.046 |
+| MIP | 0.05 | 0.003 | 0.72 | 53.42 | 0.999 | 0.046 |
+| MIP | 0.1 | 0.005 | 0.71 | 53.43 | 0.999 | 0.045 |
+| MIP | 0.25 | 0.017 | 0.61 | 53.56 | 0.994 | 0.036 |
+| MIP | 0.5 | 0.098 | **0.50** | **53.73** | 0.981 | 0.020 |
+| CC | 0.05 | 0.111 | 0.55 | 53.72 | 0.983 | 0.023 |
+| CC | 0.1 | 0.156 | 0.55 | 53.68 | 0.977 | 0.017 |
+| CC | 0.25 | 0.247 | 0.72 | 53.55 | 0.958 | 0.009 |
+| MIP | 0.75 | 0.264 | 0.75 | 53.51 | 0.954 | 0.006 |
+| CC | 0.5 | 0.378 | 0.91 | 53.40 | 0.944 | 0.003 |
+| CC | 0.75 | 0.531 | 1.09 | 53.25 | 0.932 | 0.003 |
+
+At f = 0.9 the order is the same: Bayes 1.19; MIP 1.22 → 1.08 (p_c 0.05 → 0.5) → 1.25 (0.75); CC 1.15, 1.09, 1.25, 1.37, 1.40.
+
+**1. One shared curve. The measure adds nothing at a matched forgetting level.**
+- Regret depends on realised mean γ alone, and CC, MIP and Bayes fall on the same curve.
+- A fit of regret on γ and γ², with seed fixed effects and a MIP indicator, puts the MIP term at +0.03 ± 0.13 (f = 0.9) and +0.05 ± 0.12 (f = 0.8). That is zero.
+- Paired comparisons at matched γ agree:
+
+  | Comparison | Mean γ | f | Regret | Reward |
+  |---|---|---|---|---|
+  | MIP 0.5 − CC 0.05 | 0.10 vs 0.11 | 0.9 | −0.07 [−0.14, +0.01] | +0.07 [−0.01, +0.15] |
+  | MIP 0.5 − CC 0.05 | 0.10 vs 0.11 | 0.8 | −0.05 [−0.19, +0.09] | +0.01 [−0.17, +0.19] |
+  | MIP 0.75 − CC 0.25 | 0.26 vs 0.25 | 0.9 | +0.01 [−0.06, +0.07] | |
+  | MIP 0.75 − CC 0.25 | 0.26 vs 0.25 | 0.8 | +0.03 [−0.03, +0.09] | |
+
+So MIP's edge over CC in §9.3 is entirely its lower forgetting level at the shared p_c = 0.5. RDMSim gives no evidence that MIP's *timing* of forgetting is better. A stationary world has no change for that timing to catch, so this is not evidence against it either.
+
+**2. CC cannot reach low forgetting; MIP can.** The forgetting level each measure can reach is where the two differ structurally.
+- The median surprise implied by γ = mS/(1 + mS) is not fixed for CC. It rises as p_c falls (f = 0.8):
+
+  | p_c | 0.75 | 0.5 | 0.25 | 0.1 | 0.05 |
+  |---|---|---|---|---|---|
+  | CC median S | 0.31 | 0.50 | 0.85 | 1.50 | 2.22 |
+  | MIP median S | 0.09 | 0.06 | 0.02 | 0.01 | 0.01 |
+
+- Less forgetting gives a sharper model. CC measures the sharpened model's distance from the flat prior, so a sharper model makes CC more surprised.
+- This feedback keeps CC's γ at 0.11 or above even at p_c = 0.05. The open-loop prediction in §9.5 was 0.026.
+- MIP's surprise falls with its own forgetting. At p_c ≤ 0.1 it is indistinguishable from Bayes (regret 0.71–0.72 vs 0.72).
+- So the prediction in §9.5 that both curves approach Bayes as p_c → 0 holds for MIP only.
+
+**3. Moderate forgetting sits slightly below Bayes.** The curve has its lowest point near mean γ ≈ 0.1 at both f, and is reached by MIP at 0.5 and by CC at 0.05–0.1.
+- The trade is visible in the hit and false-RT columns. Forgetting flattens the belief, so the agent plays RT less often. It loses a few hits but drops false RTs faster: 0.046 → 0.020 at f = 0.8.
+- Bayes's regret is mostly false RTs (§9.3: 0.71 of 0.72 at f = 0.8). Its planner's implied c (5.4) is below the full-observability c (9.10), so it plays RT at lower beliefs than full-observability scoring rewards.
+- Mild under-confidence therefore offsets a planner that is too eager to play RT.
+- The effect is not established:
+  - MIP 0.5 − Bayes, reward: +0.09 [−0.22, +0.41] at f = 0.9 and +0.31 [−0.16, +0.77] at f = 0.8.
+  - Pooling both f gives regret −0.17 ± 0.14 and reward +0.20 ± 0.23. The pooled interval treats the two f levels as independent, but they share seeds, so it is optimistic.
+- The quadratic term is significant only at f = 0.8 (+2.6 ± 1.7). Most of the curve's shape is its rising right arm.
+- Treat §9.3 item 4 accordingly: on realised reward no arm beats Bayes significantly, but a forgetting level near 0.1 is the best point on the curve, not γ = 0.
+
+**4. NFRs do not change.** The time-average verdicts are the same in every cell: MON1 is met and MON2 (bandwidth) fails.
+- More forgetting lowers the RT share slightly, which brings mean bandwidth down: 3462 → 3372 at f = 0.8.
+- Every cell stays far above the thresholds (3240 at f = 0.9, 2880 at f = 0.8), as §8.2a predicts: the RT share that maximises reward lies outside the feasible band.
+- p_c cannot turn reward-following into NFR satisfaction on this exemplar.
+
+**What this means for the claim (§9.4):**
+- The finding to report is "CC's signal does not go quiet under stationarity", not "MIP times its forgetting better".
+  - At the shared default p_c, CC keeps forgetting at a high level (γ ≈ 0.33–0.38) and pays for it with missed corrections. MIP settles at γ ≈ 0.1, the best region of the curve.
+  - CC can match MIP only by tuning p_c down by an order of magnitude. Even then its own feedback keeps it from reaching Bayes-like behaviour.
+- That property is real and useful: MIP needs no per-system p_c calibration to avoid false alarms.
+- It is a statement about the signal's *level* under stationarity. Whether MIP also forgets at better *moments* needs a non-stationary test (DeltaIoT, or a mid-run switch in RDMSim) with CC's p_c matched to MIP's γ before the switch.
