@@ -186,6 +186,7 @@ minus `--exclude`.
 | `--exclude` | — | subtract arms or whole scenarios: `static:20,scenario=0` |
 | `--seeds` | `222-226` | seed list or range |
 | `--threshold-factors` | `1` | NFR threshold tightening factors, or `all` for 1,0.95,0.9,0.85,0.825,0.8; see [§10](#10-nfr-threshold-tightening-ablation) |
+| `--p-c` | `0.5` | SMiLe p_c values, e.g. `0.05,0.1,0.25,0.5,0.75`. Only `smile-*` arms are crossed with them; other arms run once. Cells at a non-default p_c go under `pcX_Y/` (after any `tfX_Y/`), the CSV gains a `p_c` column, and `analyse.load_rows` keeps only p_c = 0.5 unless given `p_c=None`. See THRESHOLD-INVESTIGATION.md §9 |
 | `--timesteps` | `1000` | horizon per run |
 | `--crn` / `--no-crn` | `--crn` | common random numbers on/off |
 

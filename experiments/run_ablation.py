@@ -129,6 +129,23 @@ def factor_tag(factor: float) -> str:
 def is_baseline_factor(factor: float | None) -> bool:
     return factor is None or abs(factor - 1.0) < 1e-12
 
+
+# SMiLe's p_c (probability of change; gamma = m*S/(1+m*S), m = p_c/(1-p_c)). The grid runs
+# at src/solver.config's p_c; the p_c sweep (--p-c) reruns only the SMiLe arms at other
+# values, to compare surprise signals at matched forgetting rates. A cell at the default is
+# keyed and stored exactly as before the option existed, so the sweep reuses those cells.
+DEFAULT_P_C = 0.5
+SURPRISE_LEARNINGS = {k for k, v in LEARNING_CONFIGS.items() if v["useSurpriseUpdating"] == "true"}
+
+
+def is_default_p_c(p_c: float | None) -> bool:
+    return p_c is None or abs(p_c - DEFAULT_P_C) < 1e-12
+
+
+def p_c_tag(p_c: float) -> str:
+    """Directory-safe p_c label: 0.1 -> pc0_1, 0.05 -> pc0_05."""
+    return "pc" + f"{p_c:g}".replace(".", "_")
+
 STATUS_PENDING = "pending"
 STATUS_RUNNING = "running"
 STATUS_DONE = "done"
@@ -155,6 +172,8 @@ class Cell:
     # NFR threshold tightening factor (see THRESHOLD_FACTOR_SET). 1.0 = configuration.json's
     # thresholds; such a cell is keyed and stored exactly as before the factor existed.
     threshold_factor: float = 1.0
+    # SMiLe p_c (see DEFAULT_P_C). Only SMiLe arms are ever built at a non-default value.
+    p_c: float = DEFAULT_P_C
     status: str = STATUS_PENDING
     wallclock_s: float | None = None
     # Horizon the recorded wallclock_s was measured at. Restored from the manifest, which
@@ -171,15 +190,17 @@ class Cell:
         return "" if is_baseline_factor(self.threshold_factor) else factor_tag(self.threshold_factor) + "/"
 
     @property
+    def p_c_prefix(self) -> str:
+        """'' at the default p_c, else e.g. 'pc0_1/'."""
+        return "" if is_default_p_c(self.p_c) else p_c_tag(self.p_c) + "/"
+
+    @property
     def key(self) -> str:
         """Stable identifier, also the manifest key."""
-        return f"{self.factor_prefix}s{self.scenario}/{self.arm}/seed{self.seed}"
+        return f"{self.factor_prefix}{self.p_c_prefix}s{self.scenario}/{self.arm}/seed{self.seed}"
 
     def directory(self, output_root: Path) -> Path:
-        root = output_root
-        if not is_baseline_factor(self.threshold_factor):
-            root = root / factor_tag(self.threshold_factor)
-        return root / f"s{self.scenario}" / self.arm / f"seed{self.seed}"
+        return output_root / f"{self.factor_prefix}{self.p_c_prefix}s{self.scenario}" / self.arm / f"seed{self.seed}"
 
     @property
     def is_baseline(self) -> bool:
@@ -285,6 +306,25 @@ def parse_threshold_factors(spec: str) -> list[float]:
                              f"{threshold_percentages(factor)} outside RDMSim's 0-100%")
     # Loosest first, so listings read in order of increasing constraint.
     return sorted(set(factors), reverse=True)
+
+
+def parse_p_c_values(spec: str) -> list[float]:
+    """SMiLe p_c values, e.g. "0.5" (default) or "0.05,0.1,0.25,0.5,0.75"; each in (0, 1)."""
+    values: list[float] = []
+    for part in spec.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        try:
+            value = float(part)
+        except ValueError:
+            raise SystemExit(f"--p-c: '{part}' is not a number")
+        if not 0.0 < value < 1.0:
+            raise SystemExit(f"--p-c: p_c must be in (0, 1); got {value:g}")
+        values.append(value)
+    if not values:
+        raise SystemExit("--p-c: give at least one value")
+    return sorted(set(values))
 
 
 def parse_name_list(spec: str, valid: list[str], name: str) -> list[str]:
@@ -493,6 +533,8 @@ def cell_overrides(cell: Cell, output_dir_relative: str) -> dict[str, str]:
         overrides.update(LEARNING_CONFIGS[cell.learning])
         overrides["lambda"] = f"{cell.lam:g}"
         overrides["fixedPolicy"] = ""
+        if not is_default_p_c(cell.p_c):
+            overrides["p_c"] = f"{cell.p_c:g}"
     return overrides
 
 
@@ -517,16 +559,21 @@ def build_cells(args: argparse.Namespace) -> list[Cell]:
     scenarios = [s for s in scenarios if s not in excluded_scenarios]
 
     factors = parse_threshold_factors(args.threshold_factors)
+    p_c_values = parse_p_c_values(args.p_c)
 
     cells: list[Cell] = []
     for factor in factors:
         for scenario in scenarios:
             for learning, lam in arm_pairs:
-                for seed in seeds:
-                    cells.append(Cell(
-                        scenario=scenario, arm=arm_name(learning, lam), seed=seed,
-                        timesteps=args.timesteps, crn=args.crn,
-                        learning=learning, lam=lam, threshold_factor=factor))
+                # p_c only acts through SMiLe's gamma: the other arms run once, at the
+                # default, however many p_c values are asked for.
+                arm_p_c = p_c_values if learning in SURPRISE_LEARNINGS else [DEFAULT_P_C]
+                for p_c in arm_p_c:
+                    for seed in seeds:
+                        cells.append(Cell(
+                            scenario=scenario, arm=arm_name(learning, lam), seed=seed,
+                            timesteps=args.timesteps, crn=args.crn,
+                            learning=learning, lam=lam, threshold_factor=factor, p_c=p_c))
             for policy in baselines:
                 for seed in seeds:
                     cells.append(Cell(
@@ -1002,7 +1049,7 @@ def manifest_entry(cell: Cell) -> dict:
 
 CSV_COLUMNS = [
     "scenario", "learning", "lambda", "baseline", "seed", "timesteps", "crn",
-    "reward", "threshold_factor", "thr_links", "thr_bw", "thr_ttw",
+    "reward", "threshold_factor", "p_c", "thr_links", "thr_bw", "thr_ttw",
     "MON1_rate", "MON2_rate", "MON3_rate", "joint_rate",
     "MON1_avg_met", "MON2_avg_met", "MON3_avg_met", "joint_avg_met",
     "MON1_belief", "MON2_belief", "MON3_belief",
@@ -1097,6 +1144,8 @@ def cell_from_manifest(key: str, entry: dict) -> Cell | None:
             baseline=entry.get("baseline"),
             # Entries written before the threshold ablation have no factor: they ran at 1.
             threshold_factor=float(entry.get("threshold_factor") or 1.0),
+            # Entries written before the p_c sweep have no p_c: they ran at the default.
+            p_c=float(entry.get("p_c") or DEFAULT_P_C),
             status=entry.get("status", STATUS_PENDING),
             wallclock_s=entry.get("wallclock_s"),
             measured_timesteps=entry.get("timesteps"),
@@ -1125,12 +1174,14 @@ def aggregate(cells: list[Cell], args: argparse.Namespace,
 
     rows: list[dict] = []
     for cell in sorted(merged.values(),
-                       key=lambda c: (-c.threshold_factor, c.scenario, arm_sort_key(c.arm), c.seed)):
+                       key=lambda c: (-c.threshold_factor, c.scenario, arm_sort_key(c.arm),
+                                      c.p_c, c.seed)):
         directory = cell.directory(Path(args.output_root))
         summary = read_summary(directory / "runSummary.txt")
         if not summary:
             continue
         check_recorded_thresholds(cell, summary)
+        check_recorded_p_c(cell, summary)
         reward = reward_label(summary)
         if reward != reward_label({"domain": args.domain}):
             print(f"warning: {cell.key} ran with the {reward} reward but this aggregation is "
@@ -1146,6 +1197,7 @@ def aggregate(cells: list[Cell], args: argparse.Namespace,
             "crn": summary.get("crn", str(cell.crn).lower()),
             "reward": reward,
             "threshold_factor": f"{cell.threshold_factor:g}",
+            "p_c": f"{cell.p_c:g}",
             "thr_links": summary.get("threshold_active_links", ""),
             "thr_bw": summary.get("threshold_bandwidth_consumption", ""),
             "thr_ttw": summary.get("threshold_time_to_write", ""),
@@ -1241,6 +1293,19 @@ def check_recorded_thresholds(cell: Cell, summary: dict[str, str]) -> None:
                       f"{cell.threshold_factor:g} implies {want:.4f}", file=sys.stderr)
         except ValueError:
             pass
+
+
+def check_recorded_p_c(cell: Cell, summary: dict[str, str]) -> None:
+    """Warn if a SMiLe cell's recorded p_c is not the one its directory implies."""
+    if cell.learning not in SURPRISE_LEARNINGS:
+        return  # p_c is unused there; the summary just echoes the config default
+    got = summary.get("p_c")
+    try:
+        if got is not None and abs(float(got) - cell.p_c) > 1e-6:
+            print(f"warning: {cell.key} recorded p_c={got} but its directory implies "
+                  f"{cell.p_c:g}", file=sys.stderr)
+    except ValueError:
+        pass
 
 
 # ---------------------------------------------------------------------------
@@ -1384,6 +1449,11 @@ See docs/ABLATION.md for the full guide.""")
                                 f"{','.join(f'{f:g}' for f in THRESHOLD_FACTOR_SET)}. "
                                 "Links threshold is divided by f, bandwidth and write-time "
                                 "thresholds multiplied by f")
+    selection.add_argument("--p-c", default=f"{DEFAULT_P_C:g}",
+                           help=f"SMiLe p_c values, e.g. 0.05,0.1,0.25,0.5 (default "
+                                f"{DEFAULT_P_C:g}). Only the smile-* arms are crossed with them; "
+                                "cells at other p_c go under pcX_Y/ and are left out of the "
+                                "main reports, which read p_c = 0.5 only")
     selection.add_argument("--timesteps", type=int, default=1000,
                            help="horizon per run (default: 1000)")
     crn_group = selection.add_mutually_exclusive_group()

@@ -79,13 +79,18 @@ LEARNING_ORDER = ["static", "bayes", "smile-CC", "smile-BF", "smile-MIP"]
 # Loading
 # ---------------------------------------------------------------------------
 
-def load_rows(csv_path: Path, threshold_factor: float | None = 1.0) -> list[dict]:
+def load_rows(csv_path: Path, threshold_factor: float | None = 1.0,
+              p_c: float | None = 0.5) -> list[dict]:
     """Completed rows of results.csv.
 
     By default only rows at the published NFR thresholds (``threshold_factor`` 1), so every
     report and figure built on the main grid is unaffected by the threshold-tightening
     cells sharing the CSV. Pass ``threshold_factor=None`` for every row, or a factor for one
     level. Rows written before the column existed count as factor 1.
+
+    Likewise only rows at SMiLe's default p_c (0.5, run_ablation.DEFAULT_P_C): the p_c sweep's
+    cells share the CSV but would otherwise be pooled into the same arm. ``p_c=None`` keeps
+    every row. Rows written before the column existed count as 0.5.
     """
     if not csv_path.exists():
         raise SystemExit(f"{csv_path} not found; run run_ablation.py (or --aggregate-only) first")
@@ -93,8 +98,11 @@ def load_rows(csv_path: Path, threshold_factor: float | None = 1.0) -> list[dict
         rows = [row for row in csv.DictReader(handle) if row.get("status") == "done"]
     for row in rows:
         row["threshold_factor"] = to_float(row.get("threshold_factor")) or 1.0
+        row["p_c"] = to_float(row.get("p_c")) or 0.5
     if threshold_factor is not None:
         rows = [row for row in rows if abs(row["threshold_factor"] - threshold_factor) < 1e-9]
+    if p_c is not None:
+        rows = [row for row in rows if abs(row["p_c"] - p_c) < 1e-9]
     if not rows:
         raise SystemExit(f"{csv_path} has no completed rows")
     for row in rows:
